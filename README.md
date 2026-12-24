@@ -2,7 +2,11 @@
 
 **[▶ Step aboard](https://ngtrhieu.github.io/midnight-express/)** (best on a computer with a dedicated graphics card; press `M` for sound)
 
+![A seat by the window at night: a lit table lamp, a candle and red berries, and through the glass a frozen lake, a cabin and moonlit mountains under the northern lights](https://github.com/user-attachments/assets/5f64e9db-85e8-462f-83f4-a8652c70f467)
+
 There is a dining car somewhere in the mountains. The lamps are lit, the tea is still hot, and the snow has not stopped all night. Sit by the window for as long as you like.
+
+![The length of the carriage: green velvet seats, white tablecloths, brass racks and a midnight-blue ceiling painted with gold constellations](https://github.com/user-attachments/assets/88354b0d-0a97-4a30-b0eb-f2ed2485c589)
 
 ## On board
 
@@ -29,9 +33,15 @@ Ten tables, and somebody has just left each of them. One seat is taken, by a bea
 
 Somebody left a game of patience half finished, and it can still be won. The rules are the usual ones, turning one card at a time, as often as you like. Click the bare mat twice for a new deal.
 
+![An open book, a steaming cup of tea, a pocket watch, spectacles and macarons on a white tablecloth in lamplight](https://github.com/user-attachments/assets/03c4d5bd-c799-4370-b7a3-fded9ec1a72d)
+
 The music comes from a gramophone at the front of the car. Walk up to it and it fills your ears; walk away and it thins out under the sound of the wheels. Click it to lift the needle.
 
+![A brass flower-horn gramophone playing a record in a panelled corner, beside a small lit lamp](https://github.com/user-attachments/assets/7f96ac99-b846-4cee-941f-9206dbb234a8)
+
 Dim the lamps when the moon is low on one side of the train. Its light comes through the windows, and the trees break it up as they go by.
+
+![The same carriage with the lamps turned down and moonlight falling across the table and the seats](https://github.com/user-attachments/assets/e4bdc707-d933-44d4-89f9-cc70a4a297b3)
 
 ## How it is made
 
