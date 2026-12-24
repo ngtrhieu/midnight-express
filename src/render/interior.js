@@ -144,7 +144,7 @@ const MAIN = (name) => /* glsl */`
 layout(location=0) out vec4 oCol;
 #define tw(T,U,K) perturb(N,T,U,K)
 void main(){ dith=fract(texelFetch(tDither,ivec2(gl_FragCoord.xy)&127,0)+uFrame*vec4(.61803,.75487,.56984,.4142));
-  vec3 P=vP, V=normalize(uCam-P), N=normalize(vN); if(dot(N,V)<0.) { vec3 g=normalize(cross(dFdx(vP),dFdy(vP))); if(dot(g,N)*dot(g,V)<0.) N=-N; }
+  vec3 P=vP, V=normalize(uCam-P), N=normalize(vN); bool back=false; if(dot(N,V)<0.) { vec3 g=normalize(cross(dFdx(vP),dFdy(vP))); if(dot(g,N)*dot(g,V)<0.) { N=-N; back=true; } }
   Surf s; s.alb=vCol.rgb; s.n=N; s.f0=vec3(.04); s.emis=vec3(0.); s.trans=vec3(0.); s.sheenC=vec3(0.); s.rough=.5; s.metal=0.; s.sheen=0.; s.wrap=0.; s.coat=0.;
   vec3 E0,D0,S0; bakedLight(N,N,0.,E0,D0,S0); E0+=S0;
 #if defined(LOOSE)
@@ -176,11 +176,17 @@ void main(){ dith=fract(texelFetch(tDither,ivec2(gl_FragCoord.xy)&127,0)+uFrame*
   vec3 E,D,sky; bakedLight(N,N,.5,E,D,sky); E+=sky; vec3 vn=mat3(viewMat)*N; float dist=length(uCam-P); float edge=pow(1.-nv,2.2);
 #ifdef M_globeglass
   float bend=.10*pow(1.-nv,3.); vec3 tint=vec3(.97,.985,1.);
+#elif defined(M_crystal)
+  float bend=0.; vec3 tint=vec3(.985,.99,.985); edge=0.; /* a flat cover: it may shine, but it must not bend what lies under it */
 #else
   float bend=.040; vec3 tint=vec3(.965,.975,.97);
 #endif
   vec2 off=-vn.xy*bend*(.35+edge*1.8)/max(dist,.25)*vec2(uRes.y/uRes.x,1.); vec3 bg; bg.r=texture(tScene,sc+off*.985).r; bg.g=texture(tScene,sc+off).g; bg.b=texture(tScene,sc+off*1.015).b;
-  float F=.04+.96*pow(1.-nv,5.); vec3 R=reflect(-V,N); vec4 e=env(P,R,.05); vec3 refl=e.rgb*mix(.1,1.,uLampLevel)*roomLit(P.z)+e.a*(R.x>0.?uSkyR:uSkyL)*2.; float dark=mix(1.,.55,edge);
+  float F=.04+.96*pow(1.-nv,5.);
+#ifdef M_crystal
+  F=min(F,.22);
+#endif
+  vec3 R=reflect(-V,N); vec4 e=env(P,R,.05); vec3 refl=e.rgb*mix(.1,1.,uLampLevel)*roomLit(P.z)+e.a*(R.x>0.?uSkyR:uSkyL)*2.; float dark=mix(1.,.55,edge);
   vec3 col=bg*tint*dark*(1.-F)+refl*F*clamp(luma(E)*4.+.2,0.,1.)+lampSpecs(P,N,V,nv,.055,vec3(.045)); 
   vec3 T=refract(-V,N,1./1.5); col+=.5*lampSpecs(P,-N,-T,clamp(dot(N,-T),.05,1.),.10,vec3(.05))*tint; col+=E*.018*(1.+3.*edge);
   col+=moonShadow(P,N)*gobo(P)*uMoonCol*.06*edge; oCol=vec4(min(col,vec3(40.)),1.); }`;
@@ -251,10 +257,10 @@ export class Interior {
       if (m.dr) { const d = new THREE.BufferAttribute(m.dr, 4); d.gpuType = THREE.IntType; g.setAttribute('aDrape', d); }
       if (m.mv) g.setAttribute('aMove', new THREE.BufferAttribute(m.mv, 4)); if (m.lm) g.setAttribute('lm', new THREE.BufferAttribute(m.lm, 2)); g.setIndex(new THREE.BufferAttribute(m.count < 65536 ? new Uint16Array(m.idx) : m.idx, 1)); g.computeBoundingSphere();
       if (cast.has(m.material)) { const c = new THREE.Mesh(g, depth(m)); c.matrixAutoUpdate = false; if (m.mv) this.movers.push(c); this.casters.add(c); } if (m.material === 'blocker') continue;
-      const kind = { glass: 'glass', globeglass: 'glass', pane: 'pane', etched: 'etched' }[m.material] ?? 'opaque', body = { glass: GLASS, pane: PANE, etched: ETCHED, opaque: MAIN(m.material) }[kind];
+      const kind = { glass: 'glass', globeglass: 'glass', crystal: 'glass', pane: 'pane', etched: 'etched' }[m.material] ?? 'opaque', body = { glass: GLASS, pane: PANE, etched: ETCHED, opaque: MAIN(m.material) }[kind];
       const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: kind === 'glass' ? THREE.FrontSide : THREE.DoubleSide, vertexShader: VERT, fragmentShader: FRAG_LIB + (kind === 'glass' ? 'uniform mat4 viewMat;' : '') + body, uniforms: { ...this.U, ...lamps[m.chunk] }, defines: { ['M_' + m.material]: 1, ...(baked ? { BAKED: 1 } : {}), ...(m.lm ? { LIGHTMAP: 1 } : {}), ...(m.mv ? { LOOSE: 1 } : {}), ...(m.dr ? { DRAPED: 1 } : {}), ...(EMITTERS.has(m.material) ? { EMITTER: 1 } : {}), ...this.defs } });
       if (kind !== 'opaque') { mat.depthWrite = kind === 'glass'; mat.transparent = kind !== 'glass'; if (kind !== 'glass') { mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendEquation = THREE.AddEquation; } }
-      const mesh = new THREE.Mesh(g, mat); mesh.matrixAutoUpdate = false; mesh.name = m.material; if (m.mv) this.movers.push(mesh); (kind === 'glass' ? this.glass : kind === 'opaque' ? this.opaque : this.panes).add(mesh); if (kind === 'etched') mesh.renderOrder = 2;
+      const mesh = new THREE.Mesh(g, mat); mesh.matrixAutoUpdate = false; mesh.name = m.material; mesh.chunk = m.chunk; if (m.mv) this.movers.push(mesh); (kind === 'glass' ? this.glass : kind === 'opaque' ? this.opaque : this.panes).add(mesh); if (kind === 'etched') mesh.renderOrder = 2;
       if (EMITTERS.has(m.material)) this.probeHide.push(mesh); if (['thread', 'glassbead', 'starlight'].includes(m.material)) this.reflectHide.push(mesh); this.materials.push(mat);
     }
     if (o !== light.nv) throw new Error(`The baked light does not fit this carriage (${o} vs ${light.nv}). Run "npm run bake".`);
@@ -295,7 +301,7 @@ export class Interior {
   /** The marks things leave: a patch of cloth for each one that has gone from its place. */
   gaps() {
     let n = 0; const G = this.U.uGone.value, R = this.U.uGoneR.value; for (const r of R) r.z = 0;
-    this.car.items.forEach((it, i) => { if (it.part || !it.t || n > 5) return; const away = Math.max(it.held, Math.min(1, new THREE.Vector3(...it.mid).applyQuaternion(it.q).add(it.t).distanceTo(new THREE.Vector3(...it.mid)) / 0.05)); if (away < 0.002) return; const f = (it.foot ??= it.name === 'toy' ? (this.siding(), it.foot) : this.foot(it) ?? false); if (!f) return; G[n].set(f.c[0], f.c[1], f.h[0], f.h[1]); R[n++].set(f.r[0], f.r[1], away, 0.7525); void i; });
+    this.car.items.forEach((it, i) => { if (it.part || !it.t || it.foot === false || n > 5) return; const away = Math.max(it.held, Math.min(1, new THREE.Vector3(...it.mid).applyQuaternion(it.q).add(it.t).distanceTo(new THREE.Vector3(...it.mid)) / 0.05)); if (away < 0.002) return; const f = (it.foot ??= it.name === 'toy' ? (this.siding(), it.foot) : this.foot(it) ?? false); if (!f) return; G[n].set(f.c[0], f.c[1], f.h[0], f.h[1]); R[n++].set(f.r[0], f.r[1], away, 0.7525); void i; });
   }
   /** The part of a thing that touches the cloth, as a turned rectangle a finger's breadth too wide. */
   foot(it) {

@@ -19,7 +19,7 @@ const ALBEDO = {
   carpet: [0.2, 0.035, 0.035], parquet: [0.2, 0.09, 0.045], ceiling: [0.05, 0.05, 0.085], leather: [0.5, 0.5, 0.5], paper: [0.72, 0.65, 0.5], fabric: [0.6, 0.6, 0.6], plaid: [0.3, 0.2, 0.15], inlay: [0.4, 0.24, 0.11],
   porcelain: [0.8, 0.79, 0.75], shade: [0.75, 0.6, 0.42], shadeglass: [0.5, 0.45, 0.35], thread: [0.55, 0.38, 0.14], stainedDoor: [0.2, 0.2, 0.2], marble: [0.7, 0.68, 0.64], blocker: [0.05, 0.05, 0.06], cake: [0.85, 0.8, 0.75], plush: [0.7, 0.7, 0.7], snow: [0.85, 0.87, 0.9], wax: [0.8, 0.7, 0.55], petal: [0.8, 0.75, 0.7],
 };
-const NO_BLOCK = new Set(['pane', 'stained', 'glass', 'globeglass', 'etched', 'bulb', 'starlight', 'globe', 'moonglobe', 'wine', 'glassbead']);
+const NO_BLOCK = new Set(['pane', 'stained', 'glass', 'globeglass', 'etched', 'bulb', 'starlight', 'globe', 'moonglobe', 'wine', 'glassbead', 'crystal', 'card']); // cards move about, so they must not leave shadows
 
 function buildBVH(tb, n) { // tb: per-triangle bounds, 6 floats
   const idx = new Uint32Array(n), nodes = new Float32Array(2 * n * 8), U = new Uint32Array(nodes.buffer); for (let i = 0; i < n; i++) idx[i] = i;

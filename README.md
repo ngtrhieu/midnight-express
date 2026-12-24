@@ -20,6 +20,9 @@ Leave it alone and it plays as a film: slow shots of the tables, the aisle and t
 | Lean closer | scroll | pinch |
 | Switch a lamp or candle: low, out, on | click it | tap it |
 | Pick something up | click it, drag to turn it, click to put it back | the same, with a finger |
+| Read the novel | click a page, swipe, or `←` `→` | tap a page or swipe |
+| Look through the telescope | click it; drag to aim, scroll to look closer | tap it; drag, pinch |
+| Play patience | click a card to move it, click the pack to turn one | tap |
 | Dim every lamp | `L` | |
 | Sound on or off | `M` | tap with two fingers |
 | Back to the film | `Space` or `Esc` | double-tap |
@@ -27,6 +30,8 @@ Leave it alone and it plays as a film: slow shots of the tables, the aisle and t
 | Full screen | `F` | |
 
 Ten tables, and somebody has just left each of them. One seat is taken, by a bear. Try the watch, the letters, the snow globe, the chessboard, the toy train and the curtains.
+
+Somebody left a game of patience half finished, and it can still be won. The rules are the usual ones, turning one card at a time, as often as you like. Click the bare mat twice for a new deal.
 
 ![An open book, a steaming cup of tea, a pocket watch, spectacles and macarons on a white tablecloth in lamplight](docs/table.jpg)
 
@@ -42,7 +47,7 @@ Dim the lamps when the moon is low on one side of the train. Its light comes thr
 
 Everything you see was made in code for this project: no models, textures, photographs or scenes from anywhere else. [three.js](https://threejs.org) (MIT, in `vendor/`) handles WebGL; the shaders and the renderer around it are written here.
 
-- **The light** inside is path traced ahead of time, by a small WebGPU tracer in `bake/`, and stored as one 23 MB file. It remembers how much light each nearby lamp gives to every spot, so any lamp or candle can be switched off by itself.
+- **The light** inside is path traced ahead of time, by a small WebGPU tracer in `bake/`, and stored as one 24 MB file. It remembers how much light each nearby lamp gives to every spot, so any lamp or candle can be switched off by itself.
 - **The moonlight** is live. It has soft shadows, and the real trees outside cut into it.
 - **The journey** is a closed line about ten kilometres long, round a frozen lake, over three viaducts and past a village. The train really travels it, and on the bends you can see the engine ahead.
 - **The ride** comes from the track. Each wheel strikes each rail joint, and now and then a rougher spot. The same blows nudge your view, rock the glasses, ring the tea, sway the flowers and make the clatter you hear.

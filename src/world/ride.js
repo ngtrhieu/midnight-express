@@ -47,7 +47,7 @@ export class Rattle {
   update(dt, ride, ax, az) {
     if (!(dt > 0)) return; const D = this.data, K = ride.kick, E = K.y / 0.05, soft = (x, m) => m * Math.tanh(x / m), n = Math.max(1, Math.ceil(dt * 240)), h = dt / n, k = 0.3 + 0.7 * ride.k;
     this.items.forEach((q, i) => {
-      if (q.part) return; const o1 = (256 + i + 1) * 4, o2 = (512 + i + 1) * 4;
+      if (q.part || q.name === 'card') return; const o1 = (256 + i + 1) * 4, o2 = (512 + i + 1) * 4;
       if (q.liquid) {
         const [a, b] = q.a, g = (a.w * a.w) / G; a.v -= g * K.x; b.v -= g * K.z; const ta = -ax / G, tb = -az / G; for (let j = 0; j < n; j++) { a.x -= ta; b.x -= tb; step(a, h); step(b, h); a.x += ta; b.x += tb; }
         q.ring = Math.min(1.6, q.ring * Math.exp(-dt * 2.3) + 0.5 * E); D[o1] = soft(a.x, 0.12) * k; D[o1 + 1] = soft(b.x, 0.12) * k; D[o1 + 2] = (q.ring + 0.10 * ride.grain) * k; D[o1 + 3] = ride.t * 31 + i * 2.1; return;

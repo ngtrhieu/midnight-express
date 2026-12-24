@@ -2,7 +2,8 @@
 import { Matrix4, Vector3 } from 'three';
 import { T, RX, RY, RZ, S, chain, spline } from '../geo/kit.js';
 import { rng, mix, clamp, smooth, TAU, noise1, noise2 } from '../geo/rng.js';
-import { BAYS, TABLE, chunkOf, paperUV, cardUV } from './plan.js';
+import { BAYS, TABLE, MAT, chunkOf, paperUV, cardUV } from './plan.js';
+import { PAGE, lie, leaf as pageLeaf, printed } from './novel.js';
 import { tableFrame, fringe } from './soft.js';
 import { star, leaf } from './shell.js';
 import { candle } from './lamps.js';
@@ -107,17 +108,17 @@ function sheet(k, r, w, h, cell, { curl = 0.004, bend = 0, tint = [1, 1, 1], see
 }
 function openBook(k, r, x, z, a) {
   at(k, x, TABLE.y, z, a, () => k.thing('novel', () => {
-    const W = 0.135, H = 0.2;
+    const { W, H } = PAGE, item = k.items[k.item - 1], face = printed(0), sheets = (item.sheets = {}), as = (n, fn) => { k.mat('paper'); const a = k.cur.nv; fn(); sheets[n] = [a, k.cur.nv]; }; item.chunk = k.chunk;
     k.mat('leather', [0.36, 0.08, 0.07]).move(0, 0.0025, 0, () => k.box(W * 2 + 0.014, 0.004, H + 0.012, 0.0018, { sub: 0.03 }));
     for (const s of [-1, 1]) {
-      const T1 = s > 0 ? 0.017 : 0.021, prof = (u) => T1 * (1 - 0.35 * u * u) * Math.pow(Math.sin(Math.min(1, u * 5 + 0.04) * Math.PI / 2), 0.7) + 0.0045;
-      k.mat('paper').grid(26, 14, (u, v) => { const q = s > 0 ? u : 1 - u; return [s * q * W, prof(q), (v - 0.5) * H]; }, { flip: true, uv: (u, v) => paperUV(s > 0 ? 'pageR' : 'pageL')(u, v) });
+      const prof = (u) => lie(s, u);
+      as(s > 0 ? 'under' : 'left', () => k.grid(26, 14, (u, v) => { const q = s > 0 ? u : 1 - u; return [s * q * W, prof(q), (v - 0.5) * H]; }, { flip: true, uv: (u, v) => paperUV(face[s > 0 ? 3 : 0])(u, v) }));
       k.mat('paper', [0.86, 0.8, 0.7]).grid(3, 14, (u, v) => { const y = mix(0.0045, prof(1), u); return [s * (W + 0.003 * (1 - u)), y, (v - 0.5) * H]; }, { uv: () => paperUV('blank')(0.5, 0.5), normal: () => [s, 0, 0] });
       for (const e of [-1, 1]) k.grid(26, 3, (u, v) => { const q = s > 0 ? u : 1 - u; return [s * q * W, mix(0.0045, prof(q), v), (e * H) / 2]; }, { uv: () => paperUV('blank')(0.5, 0.5), normal: () => [0, 0, e] });
     }
-    // One page, caught mid-turn.
-    k.mat('paper').grid(22, 10, (u, v) => { const q = u * W, b = 0.95 * (1 - u) + 0.25; return [q * Math.cos(b * 0.9) * 0.98, 0.021 + q * Math.sin(b * 0.62), (v - 0.5) * H * 0.995 + 0.004 * u * u]; }, { flip: true, uv: (u, v) => paperUV('pageR')(u, v) });
-    k.mat('fabric', [0.5, 0.05, 0.07]).grid(2, 24, (u, v) => [0.012 + (u - 0.5) * 0.007 + 0.02 * v * v, v > 0.8 ? 0.024 * (1 - (v - 0.8) / 0.2) ** 1.5 + 0.001 : 0.0245, (v - 0.5) * H + 0.035 * v], { flip: true });
+    // One leaf, caught mid-turn, printed on both sides. Play turns it by hand.
+    const L = pageLeaf(PAGE.rest), on = (u) => L[Math.round(u * PAGE.nu)]; for (const b of [0, 1]) as(b ? 'verso' : 'recto', () => k.grid(PAGE.nu, PAGE.nv, (u, v) => [on(u)[0], on(u)[1] - b * 0.0002, (v - 0.5) * H * 0.998], { flip: !b, normal: (u) => { const i = Math.round(u * PAGE.nu), p = L[Math.max(0, i - 1)], q = L[Math.min(PAGE.nu, i + 1)], l = Math.hypot(q[0] - p[0], q[1] - p[1]) * (b ? -1 : 1); return [(p[1] - q[1]) / l, (q[0] - p[0]) / l, 0]; }, uv: (u, v) => paperUV(face[b ? 2 : 1])(b ? 1 - u : u, v) }));
+    k.mat('fabric', [0.5, 0.05, 0.07]).grid(2, 24, (u, v) => { const x = 0.022 + (u - 0.5) * 0.007 + 0.012 * v * v, y = lie(1, x / W) + 0.0005, z = (v - 0.5) * H + 0.035 * v, o = Math.max(0, z - H / 2 - 0.001); return [x, o > 0 ? Math.max(0.0012, y * (1 - (o / 0.034) ** 1.6)) : y, z]; }, { flip: true });
   }));
 }
 function book(k, r, x, y, z, a, [w, h, d], tint) {
@@ -132,7 +133,7 @@ function letters(k, r, x, z) {
   at(k, x, TABLE.y, z, 0, () => {
     at(k, 0.03, 0, 0.02, 0.35, () => k.thing('letter', () => sheet(k, r, 0.15, 0.21, 'letterB', { seed: 4 }))); at(k, -0.03, 0.0015, -0.01, -0.12, () => k.thing('letter', () => sheet(k, r, 0.15, 0.21, 'letterA', { curl: 0.009, bend: 0.12, seed: 8 })));
     at(k, 0.155, 0.0005, -0.075, 0.5, () => k.thing('envelope', () => { sheet(k, r, 0.155, 0.1, 'envelope', { seed: 2 }); k.mat('wax', [0.9, 0.08, 0.06]).move(0, 0.003, 0.004, () => k.lathe([[0.0125, -0.0012], [0.0132, 0.001], [0.011, 0.0026], [0.0085, 0.0016], [0, 0.0018]], 26, { bevel: 0.0008, wobble: (a) => 1 + 0.09 * Math.sin(a * 3 + 1) + 0.05 * Math.sin(a * 7) })); k.mat('wax', [0.95, 0.12, 0.08]).at(chain(T(0, 0.0048, 0.004), RX(-Math.PI / 2)), () => star(k, 0.0062, 0.001)); }));
-    at(k, 0.075, 0.0042, 0.075, 2.5, () => pen(k));
+    at(k, 0.088, 0.0042, 0.085, 2.75, () => pen(k));
     k.move(0.2, 0, 0.06, () => { k.mat('glass').lathe([[0, 0], [0.025, 0], [0.0265, 0.003], [0.0265, 0.028], [0.018, 0.035], [0.012, 0.037], [0.012, 0.043], [0.016, 0.0455], [0.0105, 0.046], [0.0095, 0.036], [0.022, 0.026], [0.022, 0.006], [0, 0.005]], 8, { bevel: 0.0015 }); k.mat('wine', [0.01, 0.015, 0.05]).lathe([[0, 0.0055], [0.0215, 0.0065], [0.0215, 0.02], [0, 0.0198]], 24); k.mat('brass').move(0.036, 0.0, 0.012, () => k.lathe([[0.017, 0], [0.0172, 0.004], [0.0125, 0.009], [0.006, 0.014], [0.0085, 0.019], [0, 0.022]], 24, { bevel: 0.001 })); });
   });
 }
@@ -145,7 +146,7 @@ function pocketWatch(k, r, x, z, a) {
     k.mat('gold').lathe([[0, 0.0008], [0.017, 0.001], [0.0225, 0.0045], [0.0228, 0.007], [0.0215, 0.0098], [0.0195, 0.0103], [0.0192, 0.0085]], 56, { bevel: 0.0008 });
     k.mat('paper').grid(24, 6, (u, v) => { const t = u * TAU; return [v * 0.0195 * Math.cos(t), 0.0086, v * 0.0195 * Math.sin(t)]; }, { flip: true, normal: () => [0, 1, 0], uv: (u, v) => { const t = u * TAU; return paperUV('watch')(0.5 + 0.5 * v * Math.cos(t), 0.5 + 0.5 * v * Math.sin(t)); } });
     k.mat('lacquer', [0.62, 0.07, 0.06]); [[0.1, 0.0112, 0.0021], [-0.12, 0.0165, 0.0014]].forEach(([q, L, w], i) => k.move(0, 0.009, 0, () => k.part(['hour', 'minute'][i], [0, 1, 0], () => k.at(chain(RY(q), RX(-Math.PI / 2)), () => k.grid(2, 4, (u, v) => [(u * 2 - 1) * w * (1 - v * 0.7), v * L - 0.002, 0.0003])), { from: q })));
-    k.mat('glass').lathe([[0.0194, 0.0098], [0.014, 0.0118], [0, 0.0126]], 32, { sub: 0.004 });
+    k.mat('crystal').lathe([[0.0194, 0.0099], [0.0188, 0.0104], [0.012, 0.0106], [0, 0.01065]], 48, { sub: 0.004 });
     k.at(chain(T(0, 0.006, -0.0228), RX(-Math.PI / 2)), () => { k.mat('gold').lathe([[0.0028, 0], [0.0028, 0.003], [0.0042, 0.0036], [0.0042, 0.0072], [0.0028, 0.0084], [0, 0.0088]], 14, { bevel: 0.0005 }); k.at(chain(T(0, 0.0105, 0), RX(Math.PI / 2)), () => k.torus(0.0062, 0.0009, 24, 6)); });
     // Hinged lid lying open.
     k.at(chain(T(0, 0.004, 0.0232), RX(0.32)), () => k.move(0, 0, 0.0225, () => { k.mat('gold').lathe([[0, 0], [0.016, 0.0006], [0.0215, 0.003], [0.0205, 0.0034], [0.0155, 0.0016], [0, 0.001]], 48, { bevel: 0.0004 }); k.at(chain(T(0, 0.0014, 0), RX(-Math.PI / 2)), () => star(k, 0.009, 0.0005, 8, 0.4)); }));
@@ -191,7 +192,7 @@ function compass(k) {
   k.mat('brass').lathe([[0, 0], [0.026, 0], [0.028, 0.002], [0.028, 0.011], [0.0265, 0.0135], [0.0245, 0.0135], [0.024, 0.009]], 48, { bevel: 0.001 });
   k.mat('paper').grid(24, 4, (u, v) => { const t = u * TAU; return [v * 0.0242 * Math.cos(t), 0.009, v * 0.0242 * Math.sin(t)]; }, { flip: true, normal: () => [0, 1, 0], uv: (u, v) => { const t = u * TAU; return paperUV('compass')(0.5 + 0.48 * v * Math.cos(t), 0.5 + 0.48 * v * Math.sin(t)); } });
   k.part('needle', [0, 1, 0], () => k.at(RY(0.7), () => { k.mat('lacquer', [0.5, 0.03, 0.03]).at(chain(T(0, 0.0105, 0), RX(-Math.PI / 2)), () => k.grid(2, 4, (u, v) => [(u * 2 - 1) * 0.003 * (1 - v), v * 0.019, 0.0004 * (1 - Math.abs(u * 2 - 1))])); k.mat('silver').at(chain(T(0, 0.0105, 0), RY(Math.PI), RX(-Math.PI / 2)), () => k.grid(2, 4, (u, v) => [(u * 2 - 1) * 0.003 * (1 - v), v * 0.019, 0.0004 * (1 - Math.abs(u * 2 - 1))])); }), { from: 0.7 });
-  k.mat('glass').lathe([[0.0245, 0.0128], [0.015, 0.0136], [0, 0.0139]], 28, { sub: 0.005 });
+  k.mat('crystal').lathe([[0.0245, 0.0127], [0.0238, 0.013], [0.014, 0.0131], [0, 0.01315]], 48, { sub: 0.005 });
 }
 function magnifier(k) { k.mat('brass').move(0, 0.004, 0, () => { k.torus(0.034, 0.0032, 48, 9); k.mat('glass').lathe([[0.033, 0], [0.02, 0.0028], [0, 0.004]], 32, { sub: 0.005 }); k.mat('wood', [0.6, 0.45, 0.4]).at(chain(T(0.038, 0, 0), RZ(-Math.PI / 2)), () => k.lathe([[0.0035, 0], [0.004, 0.01], [0.0065, 0.022], [0.0058, 0.06], [0.0072, 0.085], [0, 0.092]], 16, { bevel: 0.001, sub: 0.01 })); }); }
 function telescope(k) { // lying along X
@@ -284,12 +285,16 @@ function toyTrain(k, r, x, z, a) {
     car(-0.083, chain(T(-0.083, 0, 0.006), RY(-0.1)), () => { k.mat('paint', green).move(0, 0.024, 0, () => k.box(0.062, 0.018, 0.035, 0.003, { sub: 0.02 })); for (let i = 0; i < 3; i++) k.mat('wood', [1, 0.85, 0.6]).at(chain(T(0, 0.036 + (i === 2 ? 0.009 : 0), i === 2 ? 0 : i ? 0.007 : -0.007), RZ(Math.PI / 2)), () => k.lathe([[0, -0.026], [0.006, -0.026], [0.006, 0.026], [0, 0.026]], 14, { bevel: 0.0008, sub: 0.015 })); wheels(2, 0.034, 0.0105); });
   });
 }
-function cards(k, r, x, z, a) { // a game of patience
-  at(k, x, TABLE.y, z, a, () => {
-    const card = (i, X, Y, Z, q) => at(k, X, Y, Z, q, () => k.mat('paper').grid(4, 6, (u, v) => [(u - 0.5) * 0.043, 0.0006 + 0.0012 * (u - 0.5) ** 2 * 4, (v - 0.5) * 0.062], { flip: true, uv: (u, v) => cardUV(i)(u, v) })); let n = 0;
-    for (let c = 0; c < 6; c++) for (let j = 0; j <= [2, 3, 1, 4, 2, 0][c]; j++) card(j === [2, 3, 1, 4, 2, 0][c] || j > 1 ? (n++ * 5) % 14 : 15, (c - 2.5) * 0.05 + r.pm(0.0015), j * 0.0006, -0.03 + j * 0.016 + r.pm(0.001), r.pm(0.03));
-    for (let c = 0; c < 3; c++) card(c * 4, (c - 0.5) * 0.05, 0, -0.105, r.pm(0.04)); for (let i = 0; i < 9; i++) card(15, -0.125 + r.pm(0.0006), i * 0.0006, -0.105 + r.pm(0.0006), r.pm(0.02)); card(3, -0.075, 0.0004, -0.105, 0.22);
-  });
+/** A game of patience on its own mat. The cards are born side by side, so that the baker can tell how light falls all over the mat; Play deals them. */
+function cards(k, r) {
+  at(k, MAT.x, TABLE.y, MAT.z, MAT.turn, () => k.thing('mat', () => {
+    k.facing(); k.mat('leather', [0.19, 0.34, 0.28]).grain(r).move(0, MAT.top / 2, 0, () => k.box(MAT.w, MAT.top, MAT.d, 0.001, { sub: 0.02 })); k.mat('paint', [0.78, 0.55, 0.24]);
+    const line = (x, z, w, d) => k.move(x, MAT.top, z, () => k.sweep([[-w / 2, 0, -d / 2], [-w / 2, 0, d / 2], [w / 2, 0, d / 2], [w / 2, 0, -d / 2]], [[-0.0004, 0], [-0.0003, 0.00012], [0.0003, 0.00012], [0.0004, 0]], { normal: [0, 1, 0], closed: true, sub: 0.03 })), [w, d] = MAT.card;
+    line(0, 0, MAT.w - 0.012, MAT.d - 0.012); line(0, 0, MAT.w - 0.017, MAT.d - 0.017); for (const c of [0, 1, 3, 4, 5, 6]) line((c - 3) * MAT.pitch, MAT.row, w + 0.0022, d + 0.0022);
+    for (let c = 3; c < 7; c++) k.at(chain(T((c - 3) * MAT.pitch, MAT.top, MAT.row), RX(-Math.PI / 2)), () => star(k, 0.0085, 0.0001, 8, 0.42));
+  }));
+  const [w, d] = MAT.card, us = [0, 0.07, 0.36, 0.64, 0.93, 1], vs = [0, 0.048, 0.34, 0.66, 0.952, 1], cut = (u, v) => [[u, v], [v, u]].map(([p, q]) => ((p === 0 || p === 1) && (q === 0 || q === 1) ? 0.00095 * (p ? -1 : 1) : 0));
+  at(k, MAT.x, TABLE.y, MAT.z, MAT.turn, () => { for (let i = 0; i < 52; i++) k.move(((i % 7) - 3) * MAT.pitch, MAT.top + 0.001, MAT.row + Math.floor(i / 7) * 0.0486, () => k.thing('card', () => k.mat('card').grid(5, 5, (u, v) => { const [a, b] = cut(u, v); return [(u - 0.5) * w + a, 0, (v - 0.5) * d + b]; }, { us, vs, flip: true, normal: () => [0, 1, 0], uv: (u, v, p) => cardUV(i)(p[0] / w + 0.5, p[2] / d + 0.5) }), { card: i, foot: false })); });
 }
 function bear(k, r, x, y, z, a) { // someone's travelling companion, watching the snow
   at(k, x, y, z, a, () => k.loose(0.12, 0.05, () => {
@@ -326,7 +331,7 @@ export function buildProps(k) {
   on(-1, 3, () => { letters(k, r, -0.16, 0.12); teaSet(k, r, 0.14, -0.2, 2.2, {}); book(k, r, -0.33, y, -0.22, 0.3, [0.13, 0.028, 0.19], [0.05, 0.16, 0.12]); book(k, r, -0.325, y + 0.0282, -0.215, 0.05, [0.115, 0.022, 0.17], [0.3, 0.07, 0.05]); stick(-0.02, -0.08, 0.07, 0.085); });
   on(-1, 4, () => { cakeStand(k, r, -0.02, 0.02); macarons(k, r, -0.26, -0.16); teapot(k, r, 0.12, 0.23, 2.4); teaSet(k, r, -0.24, 0.2, -0.6, {}); sugar(k, r, 0.17, -0.08); creamer(k, 0.09, -0.22, 1.1); at(k, -0.13, y + 0.0005, -0.27, 0.2, () => fork(k, 0.15), 'silver'); });
   // Right side ------------------------------------------------------------
-  on(1, 0, () => { cards(k, r, -0.16, 0.02, Math.PI / 2 * 0 + 0.04); decanter(k, 0.16, 0.2, [0.8, 0.3, 0.05]); tumbler(k, 0.08, -0.2, [0.8, 0.33, 0.06]); });
+  on(1, 0, () => { cards(k, r); decanter(k, 0.16, 0.2, [0.8, 0.3, 0.05]); tumbler(k, 0.08, -0.2, [0.8, 0.33, 0.06]); });
   on(1, 1, () => { snowGlobe(k, r, 0.0, -0.05); toyTrain(k, r, -0.2, 0.2, 0.22); mug(k, r, -0.24, -0.16, 0.8); clementines(k, r, 0.17, 0.21); });
   on(1, 2, () => { openBook(k, r, -0.19, 0.1, 0.12); teaSet(k, r, 0.09, 0.2, 0.5, { steam: true }); pocketWatch(k, r, 0.06, -0.03, 0.5); spectacles(k, -0.02, 0.285, 2.75); stick(-0.13, -0.17, 0.135, 0.115); vase(k, r, 0.1, -0.24, 'berries'); macarons(k, r, -0.33, -0.21); });
   on(1, 3, () => { starChart(k, r, -0.14, 0.02, 0.05); teaSet(k, r, 0.17, -0.21, 1.2, {}); stick(0.18, 0.18, 0.09, 0.1); });

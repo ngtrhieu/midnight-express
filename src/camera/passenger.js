@@ -1,7 +1,7 @@
 // You: walking the aisle, choosing a seat, looking around.
 import { clamp, mix, smooth, noise1 } from '../geo/rng.js';
 import { BAYS } from '../carriage/plan.js';
-const EYE = 1.56, SIT = 1.2, AISLE = 0.33, END = 5.95;
+const EYE = 1.56, SIT = 1.2, AISLE = 0.33, END = 5.95, NONE = new Set();
 export const SEATS = BAYS.flatMap((z) => [-1, 1].flatMap((s) => [-1, 1].map((f) => ({ x: s * 1.12, z: z + f * 0.70, s, f, bay: z }))));
 
 export class Passenger {
@@ -13,7 +13,7 @@ export class Passenger {
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!this.on) onWake(); this.zoom(e.deltaY * 0.25); }, { passive: false });
     addEventListener('keydown', (e) => { if (e.ctrlKey || e.metaKey || e.altKey) return; const k = e.code; if (/^(Key[WASDQE]|Arrow)/.test(k)) { if (!this.on) onWake(); this.keys.add(k); if (k === 'KeyE' && !e.repeat && !this.putDown?.()) this.seat ? this.stand() : this.sit(this.nearest()); e.preventDefault(); } }); addEventListener('keyup', (e) => this.keys.delete(e.code)); addEventListener('blur', () => this.keys.clear());
   }
-  zoom(d) { this.tf = clamp(this.tf + d * 0.08, 24, 72); }
+  zoom(d) { if (this.zooming?.(d)) return; this.tf = clamp(this.tf + d * 0.08, 24, 72); }
   /** Take over from wherever the film's camera happened to be. */
   take(pose, view) { this.on = true; this.p = [...pose.p]; const d = [pose.q[0] - pose.p[0], pose.q[1] - pose.p[1], pose.q[2] - pose.p[2]], l = Math.hypot(...d); this.yaw = this.ty = Math.atan2(-d[0], -d[2]); this.pitch = this.tp = Math.asin(d[1] / l); this.fov = pose.fov; this.tf = 58; this.seat = null; this.v = [0, 0]; this.go = null; const near = this.nearest(); if (Math.abs(this.p[0]) > 0.75 && near) this.sit(near, true); void view; }
   nearest() { let b = null, m = 9; for (const s of SEATS) { if (this.taken?.(s)) continue; const dx = s.x - this.p[0], dz = s.z - this.p[2], look = -(dx * Math.sin(this.ty) + dz * Math.cos(this.ty)), d = Math.hypot(dx, dz) - look * 0.5; if (d < m) { m = d; b = s; } } return b; }
@@ -25,7 +25,7 @@ export class Passenger {
     if (d[1] < 0) { const k = -o[1] / d[1], x = o[0] + d[0] * k, z = o[2] + d[2] * k; if (k < t && Math.abs(x) < 0.58 && Math.abs(z) < 6.4) hit = { floor: clamp(z, -END, END) }; } return hit;
   }
   update(dt, calm) {
-    const K = this.keys, s = Math.sin(this.ty), c = Math.cos(this.ty); let f = (K.has('KeyW') || K.has('ArrowUp') ? 1 : 0) - (K.has('KeyS') || K.has('ArrowDown') ? 1 : 0), r = (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0); this.ty -= ((K.has('ArrowRight') ? 1 : 0) - (K.has('ArrowLeft') ? 1 : 0)) * dt * 1.5; const ease = (a, b, k) => a + (b - a) * (1 - Math.exp(-dt * k));
+    const K = this.still ? NONE : this.keys, s = Math.sin(this.ty), c = Math.cos(this.ty); let f = (K.has('KeyW') || K.has('ArrowUp') ? 1 : 0) - (K.has('KeyS') || K.has('ArrowDown') ? 1 : 0), r = (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0); this.ty -= ((K.has('ArrowRight') ? 1 : 0) - (K.has('ArrowLeft') ? 1 : 0)) * dt * 1.5; const ease = (a, b, k) => a + (b - a) * (1 - Math.exp(-dt * k));
     if (this.seat) { const S = this.seat; this.lean[0] = clamp(this.lean[0] + (-s * f + c * r) * dt * 0.5, S.s > 0 ? -0.35 : -0.33, S.s > 0 ? 0.33 : 0.35); this.lean[1] = clamp(this.lean[1] + (-c * f - s * r) * dt * 0.5, S.f > 0 ? -0.34 : -0.12, S.f > 0 ? 0.12 : 0.34); const k = 2.6; this.p[0] = ease(this.p[0], S.x + this.lean[0], k); this.p[2] = ease(this.p[2], S.z + this.lean[1], k); this.p[1] = ease(this.p[1], SIT, 2.8); this.v = [0, 0]; }
     else {
       const sp = 1.15; let vx = (-s * f + c * r) * sp, vz = (-c * f - s * r) * sp; if (f || r) this.go = null; if (this.go != null) { const d = this.go - this.p[2]; if (Math.abs(d) < 0.03) this.go = null; else vz = clamp(d * 2.2, -sp, sp); } this.v[0] = ease(this.v[0], vx, 6); this.v[1] = ease(this.v[1], vz, 6); const inAisle = Math.abs(this.p[0]) <= AISLE + 0.02; this.p[0] += this.v[0] * dt; if (inAisle) this.p[2] = clamp(this.p[2] + this.v[1] * dt, -END, END); if (Math.abs(this.p[0]) > AISLE) this.p[0] = ease(this.p[0], Math.sign(this.p[0]) * AISLE, 4); this.bob += Math.hypot(...this.v) * dt * 5.6; this.p[1] = ease(this.p[1], EYE, 3); }

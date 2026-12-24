@@ -30,7 +30,10 @@ export const SURFACE = {
   porcelain: `vec4 t=texture(tChina,vec2(vUv.x*.25,vUv.y)); vec3 c=pow(t.rgb,vec3(2.2)); float gold=smoothstep(.12,.26,t.g-t.b)*t.a; s.alb=mix(vec3(.83,.81,.765)*vCol.rgb*vCol.rgb,c,t.a); s.alb=mix(s.alb,s.alb*.15,gold); s.metal=gold; s.f0=mix(vec3(.048),vec3(.95,.64,.26),gold); s.rough=mix(.085,.2,gold)+.05*texture(tMetal,vP.xz*2.).g; s.wrap=.35; s.coat=1.-gold;`,
   thread: `vec4 l=texture(tLinen,vUv*vec2(60.,20.)); s.alb=vec3(.50,.315,.105)*vCol.rgb*mix(.35,1.,vCol.a)*(.7+.5*l.g); s.f0=vec3(.42,.27,.10)*vCol.a; s.rough=.46; s.sheen=.25; s.sheenC=vec3(.8,.55,.25);`,
   leather: `vec4 l=texture(tLeather,vUv*7.); vec4 m=texture(tLeather,vUv*1.3+.4); vec3 c=vCol.rgb*vCol.rgb; s.alb=c*(.55+.55*l.g)*(.75+.5*m.r); s.alb=mix(s.alb,s.alb*1.9+.01,smoothstep(.62,.85,m.b)*.35); s.n=tw(tLeatherN,vUv*7.,.55); s.rough=.42+.2*m.b; s.f0=vec3(.045);`,
-  paper: `vec3 c=pow(texture(tPaper,vUv).rgb,vec3(2.2)); vec4 l=texture(tVelvet,vP.xz*6.); s.alb=c*vCol.rgb*(.94+.1*l.r)*1.04; s.rough=.82; s.f0=vec3(.035); s.wrap=.3; s.n=normalize(N+.05*(l.rgb-.5));`,
+  // Playing cards: whichever face is up, the other side is the same back for all of them.
+  card: `vec2 q=vec2(vUv.x*18.,(vUv.y-.875)*24.); if(back){ vec2 f=fract(q); q=vec2(17.-f.x,2.+f.y); } vec3 c=pow(texture(tPaper,vec2(q.x/18.,.875+q.y/24.)).rgb,vec3(2.2)); s.alb=c*1.02; s.rough=.46; s.f0=vec3(.04); s.wrap=.25;`,
+  // Print belongs to one side of a sheet. The other is only paper.
+  paper: `vec3 c=pow(texture(tPaper,vUv).rgb,vec3(2.2)); vec4 l=texture(tVelvet,vP.xz*6.); if(back) c=(vUv.x<.25&&vUv.y>.375&&vUv.y<.4375?vec3(.76,.60,.37):vec3(.80,.71,.55))*(.93+.10*texture(tVelvet,vUv*9.).b); s.alb=c*vCol.rgb*(.94+.1*l.r)*1.04; s.rough=.82; s.f0=vec3(.035); s.wrap=.3; s.n=normalize(N+.05*(l.rgb-.5));`,
   lacquer: `s.alb=vCol.rgb*vCol.rgb*1.1; s.alb*=.9+.2*texture(tWood,vP.yx*9.).r; s.rough=.15+.08*texture(tMetal,vP.xy*4.).g; s.f0=vec3(.045); s.coat=1.;`,
   paint: `s.alb=vCol.rgb*vCol.rgb*(.92+.16*texture(tVelvet,vP.xz*3.).b); s.rough=.24+.12*texture(tMetal,vP.zy*3.).b; s.f0=vec3(.045); s.coat=1.;`,
   liquid: `s.alb=vCol.rgb*vCol.rgb*.55; s.n=normalize(N+.012*vec3(sin(vP.x*240.+uTime*2.1)+sin(vP.z*170.-uTime*1.7),0.,cos(vP.z*210.+uTime*1.9))); s.n=ripple(s.n); s.rough=.05; s.f0=vec3(.022); s.coat=1.;`,
