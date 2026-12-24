@@ -4,6 +4,7 @@ import { SURFACE, EMITTERS } from './surfaces.js';
 import { UNBAKED } from '../carriage/index.js';
 import { LIGHT_SCALE } from './lightscale.js';
 import { noise1 } from '../geo/rng.js';
+import { Rattle } from '../world/ride.js';
 
 const VERT = /* glsl */`precision highp float; precision highp int;
 in vec3 position; in vec3 normal; in vec2 uv; in vec4 color;
@@ -13,13 +14,26 @@ in vec4 aA; in vec4 aD; in vec4 aC;
 #ifdef LIGHTMAP
 in vec2 lm; out vec2 vLm;
 #endif
+#ifdef LOOSE
+in vec4 aMove; uniform sampler2D tLoose; out vec4 vRip;
+#endif
+uniform vec3 uJolt;
 uniform mat4 viewMatrix, projectionMatrix; uniform float uTime; uniform vec4 uCandle[12]; uniform vec3 uSwayAcc; uniform vec4 uSwingX,uSwingZ;
 out vec3 vP, vN; out vec2 vUv; out vec4 vCol; out vec4 vA; out vec3 vD; out vec2 vC; out float vF;
 void main(){ vec3 p=position; vec3 n=normal;
 #ifdef M_curtain
-  float s=sign(p.x), hang=smoothstep(2.05,1.35,p.y)*.35+smoothstep(1.15,.8,p.y); float w=sin(uTime*1.13+p.z*3.1+p.y*2.)*.5+sin(uTime*.71+p.z*7.3)*.35+sin(uTime*2.3+p.z*19.+p.y*4.)*.15; p.x-=s*hang*(.0045*w+uSwayAcc.x*s*.05+.002); p.z+=hang*(.004*sin(uTime*.83+p.y*3.)+uSwayAcc.z*.03);
+  float s=sign(p.x), hang=smoothstep(2.05,1.35,p.y)*.35+smoothstep(1.15,.8,p.y); float w=sin(uTime*1.13+p.z*3.1+p.y*2.)*.5+sin(uTime*.71+p.z*7.3)*.35+sin(uTime*2.3+p.z*19.+p.y*4.)*.15; p.x-=s*hang*(.0045*w+uSwayAcc.x*s*.05+uJolt.x*s*.9+.002); p.z+=hang*(.004*sin(uTime*.83+p.y*3.)+uSwayAcc.z*.03);
 #endif
   if(abs(p.x)<.24&&p.y>2.3&&p.y<2.9){ float k=(p.z+3.3)/2.2; float r=floor(k+.5); if(abs(k-r)<.11&&r>=0.&&r<=3.){ int i=int(r); float d=2.9-p.y; p.x+=uSwingX[i]*d; p.z+=uSwingZ[i]*d; } }
+#ifdef M_glassbead
+  { float k=uTime*19.+p.x*31.+p.z*43.; p.xz-=uJolt.xz*1.1; p.xz+=vec2(sin(k),cos(k*1.13))*uJolt.y*.32; }
+#endif
+#ifdef LOOSE
+  vRip=vec4(0.);
+  if(aMove.x>.5){ int i=int(aMove.x+.5); vec3 o=texelFetch(tLoose,ivec2(i,0),0).xyz; vec4 a=texelFetch(tLoose,ivec2(i,1),0),b=texelFetch(tLoose,ivec2(i,2),0); vec3 d=p-o; float f=aMove.z/255.;
+    p+=vec3(-a.x*d.y+a.w*d.z,a.x*d.x+a.y*d.z+a.z,-a.y*d.y-a.w*d.x); n=normalize(n+vec3(-a.x*n.y+a.w*n.z,a.x*n.x+a.y*n.z,-a.y*n.y-a.w*n.x)); p.xz+=b.zw*f*f*(1.+.35*sin(p.x*61.+p.z*47.)); }
+  if(aMove.y>.5){ int i=int(aMove.y+.5); vec4 o=texelFetch(tLoose,ivec2(i,0),0),a=texelFetch(tLoose,ivec2(i,1),0); vec2 d=position.xz-o.xz; float top=smoothstep(o.y-.005,o.y-.0015,position.y); p.y+=top*dot(a.xy,d); n=normalize(n-top*vec3(a.x,0.,a.y)*step(.5,n.y)); vRip=vec4(d/o.w,a.zw); }
+#endif
   vP=p; vN=n; vUv=uv; vCol=color; vA=vec4(0.); vD=vec3(0.); vC=vec2(0.);
 #ifdef BAKED
   vA=aA; vD=aD.xyz*2.-1.; vC=aC.xy*aC.xy;
@@ -34,6 +48,13 @@ export const FRAG_LIB = /* glsl */`precision highp float; precision highp int; p
 in vec3 vP, vN; in vec2 vUv; in vec4 vCol; in vec4 vA; in vec3 vD; in vec2 vC; in float vF;
 #ifdef LIGHTMAP
 in vec2 vLm; uniform sampler2D tLA,tLD,tLC;
+#endif
+#ifdef LOOSE
+in vec4 vRip;
+// Rings in a cup, shaken into being by the rails.
+vec3 ripple(vec3 n){ float r=length(vRip.xy); if(n.y<.6||r<1e-3) return n; float a=vRip.z*(sin(r*17.-vRip.w)+.6*sin(r*29.+vRip.w*1.31)+.35*sin(atan(vRip.y,vRip.x)*5.+vRip.w*.7)*r)*smoothstep(1.02,.90,r)*smoothstep(0.,.12,r); return normalize(n+vec3(vRip.x,0.,vRip.y)/r*a*.075); }
+#else
+vec3 ripple(vec3 n){ return n; }
 #endif
 uniform vec3 uCam; uniform float uTime, uFrame, uEnvOn, uLampLevel;
 uniform sampler2D tWood,tWoodN,tVelvet,tVelvetN,tLinen,tLinenN,tMetal,tMetalN,tLeather,tLeatherN,tCarpet,tCeiling,tInlay,tStained,tDoor,tChina,tPaper,tDamask,tFrost,tDither;
@@ -127,14 +148,25 @@ void main(){ dith=fract(texelFetch(tDither,ivec2(gl_FragCoord.xy)&127,0)+uFrame*
   float cov=clamp(ice*.72+rime*.62,0.,.92); vec3 frostC=(sk*.55+Ei*1.4+mb*.8)*(.7+.6*ice); float gl=pow(texture(tVelvet,vUv*7.+V.zy*.6).r,14.)*ice; frostC+=gl*(sk*4.+Ei*8.+mb*5.);
   vec3 col=refl*F*(1.-cov*.7)+frostC*cov+rime*.03*sk; oCol=vec4(col,clamp(cov+F*.9,0.,1.)); }`;
 
-const FLAME_V = /* glsl */`precision highp float; in vec3 position; in vec4 aP; uniform mat4 viewMatrix,projectionMatrix; uniform vec3 uCam; uniform float uTime; uniform vec4 uCandle[12]; out vec2 q; out float vS; out float vI; flat out int vK;
-void main(){ int i=gl_InstanceID; vec3 c=aP.xyz; vec3 f=uCam-c; f.y=0.; f=normalize(f); vec3 r=vec3(f.z,0.,-f.x); q=position.xy; vS=aP.w; vI=uCandle[i].w; vK=i; float h=.034+.008*(vI-1.); vec3 p=c+r*q.x*.0125+vec3(0.,1.,0.)*(q.y*.5+.5)*h-vec3(0.,.0035,0.); float t=uTime; float k=pow(q.y*.5+.5,1.6); p+=k*vec3(sin(t*3.1+aP.w*9.)+.5*sin(t*7.7+aP.w*4.),0.,cos(t*2.7+aP.w*7.)+.5*sin(t*6.1+aP.w*3.))*.0016; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
+const FLAME_V = /* glsl */`precision highp float; in vec3 position; in vec4 aP; uniform mat4 viewMatrix,projectionMatrix; uniform vec3 uCam; uniform vec3 uSwayAcc,uJolt; uniform float uTime; uniform vec4 uCandle[12]; out vec2 q; out float vS; out float vI; flat out int vK;
+void main(){ int i=gl_InstanceID; vec3 c=aP.xyz; vec3 f=uCam-c; f.y=0.; f=normalize(f); vec3 r=vec3(f.z,0.,-f.x); q=position.xy; vS=aP.w; vI=uCandle[i].w; vK=i; float h=.034+.008*(vI-1.); vec3 p=c+r*q.x*.0125+vec3(0.,1.,0.)*(q.y*.5+.5)*h-vec3(0.,.0035,0.); float t=uTime; float k=pow(q.y*.5+.5,1.6); p+=k*vec3(sin(t*3.1+aP.w*9.)+.5*sin(t*7.7+aP.w*4.),0.,cos(t*2.7+aP.w*7.)+.5*sin(t*6.1+aP.w*3.))*.0016; p.xz-=k*uSwayAcc.xz*.03; p.x-=k*uJolt.x*.9; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
 const FLAME_F = /* glsl */`precision highp float; in vec2 q; in float vS; in float vI; flat in int vK; uniform float uTime; layout(location=0) out vec4 o;
 void main(){ float y=q.y*.5+.5; float w=.62*pow(sin(3.1416*pow(clamp(y*.985+.01,0.,1.),.62)),.85)*(1.-.35*y); float x=abs(q.x+.10*sin(y*7.-uTime*9.+vS*5.)*y*y); float d=x/max(w,.001); float body=smoothstep(1.,.55,d)*smoothstep(0.,.06,y)*smoothstep(1.,.86,y); float core=smoothstep(.75,.1,d)*smoothstep(.12,.32,y)*smoothstep(.95,.45,y); vec3 c=vec3(1.,.42,.09)*body*2.4+vec3(1.,.74,.36)*core*9.; float blue=smoothstep(.30,.02,y)*body; c=mix(c,vec3(.10,.22,1.)*.8,blue*.75); float a=body*mix(.25,.9,core); o=vec4(c*vI,a*.5); }`;
 
-const STEAM_V = /* glsl */`precision highp float; in vec3 position; in vec4 aP; in vec2 aQ; uniform mat4 viewMatrix,projectionMatrix; uniform vec3 uCam; uniform float uTime; out vec2 q; out float vT; out vec3 vW; out float vR;
-void main(){ float t=fract(aQ.x+uTime*.115*(.85+.3*aQ.y)); vT=t; vR=aQ.y; q=position.xy; vec3 f=normalize(uCam-aP.xyz), r=normalize(vec3(f.z,0.,-f.x)), u=vec3(0.,1.,0.); float h=t*.20; float s=mix(.011,.040,t); vec3 c=aP.xyz+u*h; float a=uTime*.35+aQ.y*6.28; c+=vec3(sin(h*31.-uTime*1.05+aQ.y*2.)+.6*sin(h*17.+uTime*.6),0.,cos(h*27.-uTime*.9+aQ.y*3.))*.011*smoothstep(0.,.7,t)+vec3(cos(a),0.,sin(a))*.011*(1.-t); vec3 p=c+r*q.x*s+u*q.y*s*1.7; vW=p; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
-const STEAM_F = /* glsl */`precision highp float; in vec2 q; in float vT; in vec3 vW; in float vR; uniform sampler2D tVelvet; uniform float uTime; uniform vec3 uSteamCol; layout(location=0) out vec4 o; void main(){ float d=dot(q,q); if(d>1.) discard; vec2 u=q*.13+vec2(vR*3.,vR*7.-uTime*.05); float n=texture(tVelvet,u*.9).b*.6+texture(tVelvet,u*2.1+.3).b*.4; float a=pow(1.-d,1.6)*smoothstep(.28,.72,n)*smoothstep(0.,.14,vT)*pow(1.-vT,1.5)*.20; o=vec4(uSteamCol*a,a*.45); }`;
+// Steam: one tall sheet of air over each cup, always turned to face you, with a slow curl in it.
+const STEAM_V = /* glsl */`precision highp float; in vec3 position; in vec4 aP; uniform mat4 viewMatrix,projectionMatrix; uniform vec3 uCam,uSwayAcc,uJolt,uMoonCol; uniform float uTime,uLampLevel,uMoonOn; uniform vec4 uAllL[31]; uniform vec4 uAllC[31]; out vec2 q; out vec3 vL; out float vS;
+void main(){ vec3 c=aP.xyz, f=uCam-c; float far=length(f); f/=far; vec3 r=normalize(vec3(f.z,0.,-f.x)); float y=position.y*.5+.5; q=vec2(position.x,y); vS=aP.w;
+  vec3 up=normalize(vec3(0.,1.,0.)-vec3(f.x,0.,f.z)*.55*abs(f.y)); vec3 p=c+r*position.x*.085+up*y*.30; p.xz-=y*y*(uSwayAcc.xz*.35+uJolt.xz*9.);
+  vL=vec3(0.); vec3 m=c+vec3(0.,.09,0.); for(int i=0;i<31;i++){ vec3 d=uAllL[i].xyz-m; float d2=dot(d,d); if(d2<4.) vL+=uAllC[i].rgb/(d2+.02)*(.55+1.3*pow(max(dot(normalize(d),-f),0.),3.)); } vL=min(vL*uLampLevel,vec3(9.))+uMoonOn*uMoonCol*.35; vL*=smoothstep(.10,.32,far);
+  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`;
+const STEAM_F = /* glsl */`precision highp float; in vec2 q; in vec3 vL; in float vS; uniform float uTime; layout(location=0) out vec4 o;
+float h(vec2 p){ p=fract(p*vec2(.1031,.1030)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x*43.7); }
+float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y); }
+float wisp(vec2 p, float t, float s){ // smoke drawn out into threads: the crest of a warped, rising noise
+  p.y-=t; vec2 w=vec2(n(p*vec2(1.3,1.1)+s),n(p*vec2(1.3,1.1)+s+17.))-.5; p+=w*vec2(1.5,.8); w=vec2(n(p*2.7+s*2.),n(p*2.7+s*2.+9.))-.5; p+=w*.38; float a=1.-abs(2.*n(p*vec2(2.1,.75)+s*3.)-1.); return a*a*a*(.45+.55*n(p*vec2(5.,2.)+s)); }
+void main(){ float y=q.y,t=uTime; float bend=(n(vec2(y*2.2-t*.42,vS*31.))-.5)*1.15*y+(n(vec2(y*5.-t*.7,vS*57.))-.5)*.30*y; float x=q.x-bend; float w=mix(.36,.62,smoothstep(0.,.9,y)); float env=exp(-x*x/(w*w)*2.6)*smoothstep(1.,.72,abs(q.x));
+  float d=wisp(vec2(x*1.5,y*2.4),t*.62,vS*13.)*.75+wisp(vec2(x*2.3+3.,y*3.1),t*.80,vS*29.+4.)*.45; float puff=.65+.5*n(vec2(t*.23,vS*77.)); float a=env*d*puff*smoothstep(0.,.05,y)*pow(1.-y,1.15)*(1.+.8*exp(-y*7.)); a+=env*puff*.16*smoothstep(0.,.10,y)*pow(1.-y,1.8); a=1.-exp(-a*2.1);
+  vec3 c=mix(vL,vec3(dot(vL,vec3(.3,.6,.1))),.42); o=vec4(c*a*.48,a*.50); }`;
 
 const DUST_V = /* glsl */`precision highp float; in vec4 aP; uniform mat4 viewMatrix,projectionMatrix; uniform vec3 uCam,uMoonDir,uMoonCol; uniform float uTime,uPx; uniform vec4 uL[14]; uniform vec4 uAllL[31]; uniform vec4 uAllC[31]; out vec3 vC;
 void main(){ vec3 b=vec3(3.0,2.5,4.4); vec3 p=aP.xyz*b; float t=uTime; p+=vec3(sin(t*.11+aP.w*40.)*.25+t*.006*(aP.w-.5),-t*.007*(.4+aP.w)+.06*sin(t*.17+aP.w*70.),cos(t*.09+aP.w*55.)*.25+t*.018*(aP.w-.3)); vec3 o=vec3(-1.5,.15,uCam.z-2.2); p=mod(p-o,b)+o; vec3 c=vec3(0.); for(int i=0;i<31;i++){ vec3 d=uAllL[i].xyz-p; float d2=dot(d,d); if(d2<1.6) c+=uAllC[i].rgb/(d2+.012); } vec4 v=viewMatrix*vec4(p,1.); float tw=.55+.45*sin(t*(1.+3.*aP.w)+aP.w*200.); vC=min(c,vec3(5.))*.10*tw; gl_Position=projectionMatrix*v; float sz=uPx*.00125/max(-v.z,.05); gl_PointSize=clamp(sz,1.,7.); vC*=min(1.,sz*sz)*smoothstep(.12,.45,-v.z)*(.35+.65*fract(aP.w*91.)); }`;
@@ -146,10 +178,11 @@ const halves = (bits) => (typeof Float16Array !== 'undefined' ? new Float16Array
 export class Interior {
   constructor(renderer, car, light, tex) {
     this.renderer = renderer; this.car = car; const U = (v) => ({ value: v });
-    this.U = { uCam: U(new THREE.Vector3()), uTime: U(0), uFrame: U(0), uEnvOn: U(0), uLampLevel: U(1), uSwayAcc: U(new THREE.Vector3()), uSwingX: U(new THREE.Vector4()), uSwingZ: U(new THREE.Vector4()), uRes: U(new THREE.Vector2()), viewMat: U(new THREE.Matrix4()), tEnv: U(null), tMoonZ: U(null), tGobo: U(null), uMoonM: U(new THREE.Matrix4()), uGoboM: U(new THREE.Matrix4()), uMoonDir: U(new THREE.Vector3(0.5, 0.4, 0)), uMoonCol: U(new THREE.Vector3()), uMoonOn: U(0), uSkyL: U(new THREE.Vector3(0.03, 0.05, 0.09)), uSkyR: U(new THREE.Vector3(0.03, 0.05, 0.09)), uGlassL: U(new THREE.Vector3(0.1, 0.15, 0.25)), uGlassR: U(new THREE.Vector3(0.1, 0.15, 0.25)), uCandle: U(Array.from({ length: 12 }, () => new THREE.Vector4(0, -50, 0, 1))), tScene: U(null), tPlanarL: U(null), tPlanarR: U(null), uPlanarOn: U(new THREE.Vector2()), uFrostAmt: U(1), uPx: U(1000), uSteamCol: U(new THREE.Vector3()) };
+    this.U = { uCam: U(new THREE.Vector3()), uTime: U(0), uFrame: U(0), uEnvOn: U(0), uLampLevel: U(1), uSwayAcc: U(new THREE.Vector3()), uJolt: U(new THREE.Vector3()), tLoose: U(null), uSwingX: U(new THREE.Vector4()), uSwingZ: U(new THREE.Vector4()), uRes: U(new THREE.Vector2()), viewMat: U(new THREE.Matrix4()), tEnv: U(null), tMoonZ: U(null), tGobo: U(null), uMoonM: U(new THREE.Matrix4()), uGoboM: U(new THREE.Matrix4()), uMoonDir: U(new THREE.Vector3(0.5, 0.4, 0)), uMoonCol: U(new THREE.Vector3()), uMoonOn: U(0), uSkyL: U(new THREE.Vector3(0.03, 0.05, 0.09)), uSkyR: U(new THREE.Vector3(0.03, 0.05, 0.09)), uGlassL: U(new THREE.Vector3(0.1, 0.15, 0.25)), uGlassR: U(new THREE.Vector3(0.1, 0.15, 0.25)), uCandle: U(Array.from({ length: 12 }, () => new THREE.Vector4(0, -50, 0, 1))), tScene: U(null), tPlanarL: U(null), tPlanarR: U(null), uPlanarOn: U(new THREE.Vector2()), uFrostAmt: U(1), uPx: U(1000) };
     for (const [k, t] of Object.entries({ Wood: 'wood', WoodN: 'woodN', Velvet: 'velvet', VelvetN: 'velvetN', Linen: 'linen', LinenN: 'linenN', Metal: 'metal', MetalN: 'metalN', Leather: 'leather', LeatherN: 'leatherN', Carpet: 'carpet', Ceiling: 'ceiling', Inlay: 'inlay', Stained: 'stained', Door: 'door', China: 'china', Paper: 'paper', Damask: 'damask', Frost: 'frost', Dither: 'dither' })) this.U['t' + k] = U(tex[t]);
     this.opaque = new THREE.Scene(); this.glass = new THREE.Scene(); this.panes = new THREE.Scene(); this.fx = new THREE.Scene(); this.casters = new THREE.Scene(); this.probeHide = []; this.reflectHide = [];
     for (const s of [this.opaque, this.glass, this.panes, this.fx, this.casters]) s.matrixWorldAutoUpdate = false;
+    this.rattle = new Rattle(car.items); this.U.tLoose.value = this.loose = new THREE.DataTexture(this.rattle.data, 256, 3, THREE.RGBAFormat, THREE.FloatType); this.loose.needsUpdate = true;
     this.lightmaps(car, light); this.build(car, light); this.effects(car);
   }
 
@@ -173,10 +206,10 @@ export class Interior {
       const g = new THREE.BufferGeometry(), baked = !UNBAKED.has(m.material) && !m.lm; g.setAttribute('position', new THREE.BufferAttribute(m.pos, 3));
       const n = new Int16Array(m.count * 4); for (let i = 0; i < m.count; i++) for (let k = 0; k < 3; k++) n[i * 4 + k] = Math.round(m.nrm[i * 3 + k] * 32767); g.setAttribute('normal', new THREE.BufferAttribute(n, 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2)); g.setAttribute('color', new THREE.BufferAttribute(m.col, 4, true));
       if (baked) { g.setAttribute('aA', new THREE.BufferAttribute(halves(light.A.subarray(o * 4, (o + m.count) * 4)), 4)); g.setAttribute('aD', new THREE.BufferAttribute(light.D.subarray(o * 4, (o + m.count) * 4), 4, true)); g.setAttribute('aC', new THREE.BufferAttribute(light.C.subarray(o * 4, (o + m.count) * 4), 4, true)); o += m.count; }
-      if (m.lm) g.setAttribute('lm', new THREE.BufferAttribute(m.lm, 2)); g.setIndex(new THREE.BufferAttribute(m.count < 65536 ? new Uint16Array(m.idx) : m.idx, 1)); g.computeBoundingSphere();
+      if (m.mv) g.setAttribute('aMove', new THREE.BufferAttribute(m.mv, 4)); if (m.lm) g.setAttribute('lm', new THREE.BufferAttribute(m.lm, 2)); g.setIndex(new THREE.BufferAttribute(m.count < 65536 ? new Uint16Array(m.idx) : m.idx, 1)); g.computeBoundingSphere();
       if (cast.has(m.material)) { const c = new THREE.Mesh(g, depth); c.matrixAutoUpdate = false; this.casters.add(c); } if (m.material === 'blocker') continue;
       const kind = { glass: 'glass', globeglass: 'glass', pane: 'pane', etched: 'etched' }[m.material] ?? 'opaque', body = { glass: GLASS, pane: PANE, etched: ETCHED, opaque: MAIN(m.material) }[kind];
-      const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: kind === 'glass' ? THREE.FrontSide : THREE.DoubleSide, vertexShader: VERT, fragmentShader: FRAG_LIB + (kind === 'glass' ? 'uniform mat4 viewMat;' : '') + body, uniforms: { ...this.U, ...lamps[m.chunk] }, defines: { ['M_' + m.material]: 1, ...(baked ? { BAKED: 1 } : {}), ...(m.lm ? { LIGHTMAP: 1 } : {}) } });
+      const mat = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, side: kind === 'glass' ? THREE.FrontSide : THREE.DoubleSide, vertexShader: VERT, fragmentShader: FRAG_LIB + (kind === 'glass' ? 'uniform mat4 viewMat;' : '') + body, uniforms: { ...this.U, ...lamps[m.chunk] }, defines: { ['M_' + m.material]: 1, ...(baked ? { BAKED: 1 } : {}), ...(m.lm ? { LIGHTMAP: 1 } : {}), ...(m.mv ? { LOOSE: 1 } : {}) } });
       if (kind !== 'opaque') { mat.depthWrite = kind === 'glass'; mat.transparent = kind !== 'glass'; if (kind !== 'glass') { mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.OneMinusSrcAlphaFactor; mat.blendEquation = THREE.AddEquation; } }
       const mesh = new THREE.Mesh(g, mat); mesh.matrixAutoUpdate = false; mesh.name = m.material; (kind === 'glass' ? this.glass : kind === 'opaque' ? this.opaque : this.panes).add(mesh); if (kind === 'etched') mesh.renderOrder = 2;
       if (EMITTERS.has(m.material)) this.probeHide.push(mesh); if (['thread', 'glassbead', 'starlight'].includes(m.material)) this.reflectHide.push(mesh); this.materials.push(mat);
@@ -188,14 +221,14 @@ export class Interior {
     const add = (V, F, attrs, count, base) => { const g = new THREE.InstancedBufferGeometry(); if (base) { g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = count; } for (const [k, [a, n]] of Object.entries(attrs)) g.setAttribute(k, base ? new THREE.InstancedBufferAttribute(new Float32Array(a), n) : new THREE.Float32BufferAttribute(a, n));
       const m = new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: V, fragmentShader: F, uniforms: this.U, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), o = base ? new THREE.Mesh(g, m) : new THREE.Points(g, m); o.frustumCulled = false; o.matrixAutoUpdate = false; this.fx.add(o); return o; };
     const f = car.anchors.flames, s = car.anchors.steam, pf = []; f.forEach((p, i) => pf.push(...p, (i * 0.37) % 1)); this.flames = add(FLAME_V, FLAME_F, { aP: [pf, 4] }, f.length, true); f.forEach((p, i) => this.U.uCandle.value[i].set(...p, 1));
-    const N = 26, sp = [], sq = []; for (const p of s) for (let i = 0; i < N; i++) { sp.push(...p, 0); sq.push(i / N, (i * 0.618) % 1); } this.steam = add(STEAM_V, STEAM_F, { aP: [sp, 4], aQ: [sq, 2] }, s.length * N, true);
+    const sp = []; s.forEach((p, i) => sp.push(...p, (i * 0.618 + 0.13) % 1)); this.steam = add(STEAM_V, STEAM_F, { aP: [sp, 4] }, s.length, true);
     this.U.uAllL = { value: car.lights.map((l) => new THREE.Vector4(...l.p, l.r)) }; this.U.uAllC = { value: car.lights.map((l) => new THREE.Vector4(...l.color.map((c) => c * l.watts * (l.group === 'lamp' ? LIGHT_SCALE.bulb : LIGHT_SCALE.candle)), 0)) };
     const dp = []; let q = 7; const rnd = () => (q = (q * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 2600; i++) dp.push(rnd(), rnd(), rnd(), rnd()); this.dust = add(DUST_V, DUST_F, { aP: [dp, 4] }, 0, false); this.dust.geometry.setDrawRange(0, 2600); this.dust.material.blendDst = THREE.OneFactor;
   }
 
   /** Four pendants, four pendulums, each a hair out of step with the others. */
-  swing(dt, t, curve) {
-    const S = (this.pend ??= [0, 1, 2, 3].map((i) => ({ x: 0, z: 0, vx: 0, vz: 0, w: 5.15 + 0.21 * Math.sin(i * 2.3) }))), n = (f, q) => noise1(t * f, q), ax = curve * 170 + 0.34 * n(1.7, 31) + 0.22 * n(4.3, 32), az = 0.16 * n(1.3, 33) + 0.10 * n(3.7, 34); this.U.uSwayAcc.value.set(ax * 0.12, 0, az * 0.12);
+  swing(dt, t, curve, ride) {
+    const S = (this.pend ??= [0, 1, 2, 3].map((i) => ({ x: 0, z: 0, vx: 0, vz: 0, w: 5.15 + 0.21 * Math.sin(i * 2.3) }))), n = (f, q) => noise1(t * f, q), ax = curve * 170 + 0.34 * n(1.7, 31) + 0.22 * n(4.3, 32), az = 0.16 * n(1.3, 33) + 0.10 * n(3.7, 34); this.U.uSwayAcc.value.set(ax * 0.12, 0, az * 0.12); const K = ride.kick; this.U.uJolt.value.set(ride.side.x * ride.k, Math.min(0.012, Math.abs(ride.buzz.x) * 3 * ride.k + 0.0004 * ride.grain * ride.k), ride.buzz.x * 0.8 * ride.k); this.rattle.update(dt, ride, ax * (0.2 + 0.8 * ride.k), az * (0.2 + 0.8 * ride.k)); this.loose.needsUpdate = true; S.forEach((p, i) => { p.vx -= K.x * ride.k * (1.5 + 0.3 * Math.sin(i * 1.9)); p.vz -= K.z * ride.k * 1.5; });
     for (let k = 0, h = Math.min(dt, 0.05) / 2; k < 2; k++) S.forEach((p, i) => { const g = 0.8 + 0.25 * n(0.9, 40 + i); p.vx += (-ax * g - p.w * p.w * p.x - 0.85 * p.vx) * h; p.vz += (-az * g - p.w * p.w * p.z - 0.85 * p.vz) * h; p.x += p.vx * h; p.z += p.vz * h; }); S.forEach((p, i) => { this.U.uSwingX.value.setComponent(i, p.x); this.U.uSwingZ.value.setComponent(i, p.z); });
   }
 
