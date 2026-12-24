@@ -10,7 +10,7 @@ const CHROMES = [process.env.CHROME, 'C:/Program Files/Google/Chrome/Application
 export async function launch({ width = 1600, height = 900 } = {}) {
   const exe = CHROMES.find((p) => p && existsSync(p));
   const dir = mkdtempSync(join(tmpdir(), 'mx-chrome-'));
-  const proc = spawn(exe, ['--headless=new', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run',
+  const proc = spawn(exe, ['--headless=new', '--mute-audio', `--user-data-dir=${dir}`, '--remote-debugging-port=0', '--no-first-run',
     '--force_high_performance_gpu', '--enable-gpu', '--ignore-gpu-blocklist', '--enable-unsafe-webgpu', '--disable-gpu-watchdog',
     '--force-device-scale-factor=1', '--hide-scrollbars', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     `--window-size=${width},${height}`, 'about:blank'], { stdio: 'ignore' });

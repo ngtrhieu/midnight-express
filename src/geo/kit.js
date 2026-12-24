@@ -10,13 +10,13 @@ class Mesh {
     this.material = material; this.chunk = chunk; this.nv = 0; this.ni = 0;
     this.pos = new Float32Array(3 * 1024); this.nrm = new Float32Array(3 * 1024);
     this.uv = new Float32Array(2 * 1024); this.col = new Uint8Array(4 * 1024);
-    this.lm = null; this.idx = new Uint32Array(6 * 1024);
+    this.mv = new Uint8Array(4 * 1024); this.lm = null; this.idx = new Uint32Array(6 * 1024);
   }
   reserve(v, i) {
     const cap = this.pos.length / 3;
     if (this.nv + v > cap) {
       const n = Math.max(cap * 2, this.nv + v);
-      for (const [k, s] of [['pos', 3], ['nrm', 3], ['uv', 2], ['col', 4], ['lm', 3]]) {
+      for (const [k, s] of [['pos', 3], ['nrm', 3], ['uv', 2], ['col', 4], ['mv', 4], ['lm', 3]]) {
         if (!this[k]) continue;
         const a = new this[k].constructor(n * s); a.set(this[k]); this[k] = a;
       }
@@ -32,6 +32,7 @@ export class Kit {
     this.meshes = new Map(); this.charts = [];
     this.stack = []; this.M = new Matrix4(); this.N = new Matrix4(); this.flip = false;
     this.chunk = 0; this.tint = [1, 1, 1]; this.wear = 1; this.uvo = [0, 0]; this.cur = null;
+    this.items = []; this.item = 0; this.surface = 0; this.bend = null; // what can move, and how
   }
   /** Choose the material that following shapes are made of. */
   mat(name, tint = [1, 1, 1], wear = 1) {
@@ -50,6 +51,13 @@ export class Kit {
   at(m, fn) { const old = this.M; this.setM(old.clone().multiply(m)); fn(this); this.setM(old); return this; }
   move(x, y, z, fn) { return this.at(new Matrix4().makeTranslation(x, y, z), fn); }
 
+  /** Whatever fn builds here stands loose, and may rock about this point. */
+  loose(amt, R, fn) { const old = this.item, e = this.M.elements; this.items.push({ p: [e[12], e[13], e[14]], amt, R }); this.item = this.items.length; fn(this); this.item = old; return this; }
+  /** The surface of a drink: `y` up from here, `R` across, `deep` below. */
+  liquid(y, R, deep, fn) { const p = new V(0, y, 0).applyMatrix4(this.M); this.items.push({ p: p.toArray(), R, deep, liquid: true }); this.surface = this.items.length; fn(this); this.surface = 0; return this; }
+  /** Stems: rooted at height y above here, and nodding more the higher they go. */
+  stems(y, fn) { this.bend = this.M.elements[13] + y; fn(this); this.bend = null; return this; }
+
   vert(p, n, u, v, c) {
     const m = this.cur, e = this.M.elements, g = this.N.elements, i = m.nv++;
     const [x, y, z] = p;
@@ -63,6 +71,7 @@ export class Kit {
     const t = this.tint;
     m.col[i * 4] = Math.min(255, 255 * t[0] * (c ? c[0] : 1)); m.col[i * 4 + 1] = Math.min(255, 255 * t[1] * (c ? c[1] : 1));
     m.col[i * 4 + 2] = Math.min(255, 255 * t[2] * (c ? c[2] : 1)); m.col[i * 4 + 3] = Math.min(255, Math.max(0, 255 * this.wear * (c && c.length > 3 ? c[3] : 1)));
+    m.mv[i * 4] = this.item; m.mv[i * 4 + 1] = this.surface; m.mv[i * 4 + 2] = this.bend === null ? 0 : Math.max(0, Math.min(255, ((m.pos[i * 3 + 1] - this.bend) / 0.16) * 255)); if (this.item || this.surface) m.moves = true;
     return i;
   }
   tri(a, b, c) {
@@ -296,14 +305,14 @@ export class Kit {
   finish(atlas) {
     const pack = packCharts(this.charts, atlas);
     const meshes = [...this.meshes.values()].filter((m) => m.ni > 0).map((m) => {
-      const o = { material: m.material, chunk: m.chunk, count: m.nv, pos: m.pos.slice(0, m.nv * 3), nrm: m.nrm.slice(0, m.nv * 3), uv: m.uv.slice(0, m.nv * 2), col: m.col.slice(0, m.nv * 4), idx: m.idx.slice(0, m.ni) };
+      const o = { material: m.material, chunk: m.chunk, count: m.nv, pos: m.pos.slice(0, m.nv * 3), nrm: m.nrm.slice(0, m.nv * 3), uv: m.uv.slice(0, m.nv * 2), col: m.col.slice(0, m.nv * 4), idx: m.idx.slice(0, m.ni), mv: m.moves ? m.mv.slice(0, m.nv * 4) : null };
       if (m.lm) {
         o.lm = new Float32Array(m.nv * 2);
         for (let i = 0; i < m.nv; i++) { const c = this.charts[m.lm[i * 3 + 2]]; o.lm[i * 2] = (c.x + 0.5 + m.lm[i * 3] * (c.w - 1)) / atlas; o.lm[i * 2 + 1] = (c.y + 0.5 + m.lm[i * 3 + 1] * (c.h - 1)) / pack.height; }
       }
       return o;
     });
-    return { meshes, charts: this.charts, atlasW: atlas, atlasH: pack.height };
+    return { meshes, items: this.items, charts: this.charts, atlasW: atlas, atlasH: pack.height };
   }
 }
 
