@@ -7,10 +7,10 @@ import { wallFrame, star, leaf } from './shell.js';
 import { tableFrame } from './soft.js';
 import { Vector3 } from 'three';
 
-const kelvin = { deep: [1, 0.52, 0.19], warm: [1, 0.58, 0.25], gold: [1, 0.63, 0.31], pale: [1, 0.68, 0.38], candle: [1, 0.47, 0.14] };
+export const kelvin = { deep: [1, 0.52, 0.19], warm: [1, 0.58, 0.25], gold: [1, 0.63, 0.31], pale: [1, 0.68, 0.38], candle: [1, 0.47, 0.14] };
 export const LIGHTS = [];
 const world = (k, x, y, z) => new Vector3(x, y, z).applyMatrix4(k.M).toArray();
-function emit(k, x, y, z, r, color, watts, group, extra = {}) {
+export function emit(k, x, y, z, r, color, watts, group, extra = {}) {
   const l = { p: world(k, x, y, z), r, color, watts, group, ...extra }; LIGHTS.push(l); return l;
 }
 
@@ -86,6 +86,10 @@ function pendant(k, r, drop, color) {
     emit(k, 0, 0, 0, 0.055, color, 1.15, 'lamp');
   });
 }
+
+/** The lamps close enough to matter to one stretch of the car, nearest first. The baker keeps each one's share of the light apart. */
+export const NEAR = 12;
+export const nearLamps = (lights, chunk) => lights.map((l, i) => [Math.round(Math.abs(l.p[2] - (chunk - 3) * 2.2) * 100), i, l]).filter((q) => q[2].group === 'lamp').sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, NEAR).map((q) => q[1]);
 
 export function buildLamps(k) {
   const r = rng(2359); LIGHTS.length = 0;

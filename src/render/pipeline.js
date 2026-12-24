@@ -20,13 +20,15 @@ export class Pipeline {
     this.makeMaterials();
   }
   mat(frag, uniforms = {}, defines) { return new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false, vertexShader: FS_V, fragmentShader: HEAD + frag, uniforms: { ...this.G, ...uniforms }, ...(defines ? { defines } : {}) }); }
+  /** Every full-screen material in one scene, so that they can be compiled ahead of time. */
+  swatches(but) { const s = new THREE.Scene(); for (const [k, m] of Object.entries(this.M)) if (k !== but) s.add(new THREE.Mesh(this.quad.geometry, m)); return s; }
   pass(material, target, layer = 0, mip = 0) { this.quad.material = material; this.r.setRenderTarget(target, layer, mip); this.r.render(this.scene, this.cam); }
   rt(w, h, o = {}) { return new THREE.WebGLRenderTarget(Math.max(1, Math.round(w)), Math.max(1, Math.round(h)), { type: HALF, format: THREE.RGBAFormat, minFilter: LIN, magFilter: LIN, depthBuffer: false, generateMipmaps: false, ...o }); }
 
   resize(w, h) {
     if (this.w === w && this.h === h) return; this.w = w; this.h = h; this.G.uRes.value.set(w, h); for (const t of Object.values(this.T ?? {})) (Array.isArray(t) ? t : [t]).forEach((q) => { q.depthTexture?.dispose(); q.dispose(); });
     const depth = () => { const d = new THREE.DepthTexture(w, h, THREE.FloatType); d.minFilter = d.magFilter = NEAR; return d; }, hw = Math.ceil(w / 2), hh = Math.ceil(h / 2), T = this.T = {};
-    T.A = this.rt(w, h, { count: 2, depthBuffer: true, depthTexture: depth() }); T.A.textures[1].type = THREE.UnsignedByteType; T.A.textures[1].minFilter = T.A.textures[1].magFilter = NEAR;
+    T.A = this.rt(w, h, { depthBuffer: true, depthTexture: depth() }); // one picture only: with two, some browsers compile every material twice
     T.B = this.rt(w, h, { depthBuffer: true, depthTexture: depth() }); T.copy = this.rt(w, h); T.ao = this.rt(hw, hh, { type: THREE.UnsignedByteType }); T.ao2 = this.rt(hw, hh, { type: THREE.UnsignedByteType }); T.vol = this.rt(hw, hh); T.vol2 = this.rt(hw, hh);
     const pw = Math.ceil(w * this.settings.planar), ph = Math.ceil(h * this.settings.planar); T.planar = [0, 1].map(() => this.rt(pw, ph, { depthBuffer: true, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }));
     T.hist = [0, 1].map(() => this.rt(w, h)); T.vel = this.rt(w, h, { minFilter: NEAR, magFilter: NEAR }); T.mb = this.rt(w, h); T.dof = this.rt(w, h); T.bloom = []; for (let i = 1, a = w, b = h; i <= 7; i++) { a = Math.max(2, a >> 1); b = Math.max(2, b >> 1); T.bloom.push(this.rt(a, b)); } T.up = T.bloom.slice(0, -1).map((t) => this.rt(t.width, t.height));
@@ -35,17 +37,17 @@ export class Pipeline {
 
   makeMaterials() {
     const U = (v) => ({ value: v }); this.M = {};
-    this.M.ao = this.mat(/* glsl */`${DEPTH} uniform sampler2D tN,tDither; uniform mat4 uView; uniform vec2 uFoc; uniform float uFrame; uniform vec2 uRes;
+    this.M.ao = this.mat(/* glsl */`${DEPTH} uniform sampler2D tDither; uniform vec2 uFoc; uniform float uFrame; uniform vec2 uRes;
       vec3 vpos(vec2 q){ float d=texture(tDepth,q).r; float z=viewZ(d); return vec3((q*2.-1.)/uFoc*z,-z); }
-      void main(){ float d=texture(tDepth,uv).r; if(d>=.5){ o=vec4(1.); return; } vec3 p=vpos(uv); vec3 n=normalize(mat3(uView)*(texture(tN,uv).xyz*2.-1.)); vec3 v=normalize(-p); float dn=texelFetch(tDither,ivec2(gl_FragCoord.xy)&127,0).r; dn=fract(dn+uFrame*.618); float dn2=fract(texelFetch(tDither,ivec2(gl_FragCoord.yx)&127,0).g+uFrame*.755); float occ=0.; const float R=.16; float rp=min(R*uFoc.y/(-p.z)*.5,.12);
-        for(int i=0;i<4;i++){ float a=(float(i)+dn)*3.14159/4.; vec2 dir=vec2(cos(a),sin(a))*vec2(uRes.y/uRes.x,1.); for(int s=0;s<2;s++){ float hz=0.; for(int k=0;k<4;k++){ float t=(float(k)+dn2)/4.; t*=t; vec3 q=vpos(uv+dir*(s==0?1.:-1.)*(t*rp+1.5/uRes.y))-p; float l=length(q); float c=max(0.,dot(q,n)/l-.10)*smoothstep(R*1.6,R*.4,l); hz=max(hz,c); } occ+=hz; } } float a=1.-occ/8.*1.35; o=vec4(clamp(a,0.,1.)); }`, { tN: U(null), tDither: U(null), uView: U(new THREE.Matrix4()), uFoc: U(new THREE.Vector2()) });
+      void main(){ float d=texture(tDepth,uv).r; if(d>=.5){ o=vec4(1.); return; } vec2 e=1./uRes, at=(floor(uv*uRes)+.5)*e; vec3 p=vpos(at), r=vpos(at+vec2(e.x,0.))-p, l=p-vpos(at-vec2(e.x,0.)), t=vpos(at+vec2(0.,e.y))-p, b=p-vpos(at-vec2(0.,e.y)); vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(t.z)<abs(b.z)?t:b)); /* the surface, from whichever neighbour is on it */ float dn=texelFetch(tDither,ivec2(gl_FragCoord.xy)&127,0).r; dn=fract(dn+uFrame*.618); float dn2=fract(texelFetch(tDither,ivec2(gl_FragCoord.yx)&127,0).g+uFrame*.755); float occ=0.; const float R=.16; float rp=min(R*uFoc.y/(-p.z)*.5,.12);
+        for(int i=0;i<4;i++){ float a=(float(i)+dn)*3.14159/4.; vec2 dir=vec2(cos(a),sin(a))*vec2(uRes.y/uRes.x,1.); for(int s=0;s<2;s++){ float hz=0.; for(int k=0;k<4;k++){ float t=(float(k)+dn2)/4.; t*=t; vec3 q=vpos(at+dir*(s==0?1.:-1.)*(t*rp+1.5/uRes.y))-p; float l=length(q); float c=max(0.,dot(q,n)/l-.10)*smoothstep(R*1.6,R*.4,l); hz=max(hz,c); } occ+=hz; } } float a=1.-occ/8.*1.35; o=vec4(clamp(a,0.,1.)); }`, { tDither: U(null), uFoc: U(new THREE.Vector2()) });
     this.M.blur = this.mat(/* glsl */`${DEPTH} uniform sampler2D tI; uniform vec2 uRes; uniform vec2 uDir; void main(){ float z0=viewZ(texture(tDepth,uv).r); vec4 s=vec4(0.); float w=0.; for(int i=-3;i<=3;i++){ vec2 q=uv+uDir*float(i)*2./uRes; float z=viewZ(texture(tDepth,q).r); float k=exp(-float(i*i)*.16)*exp(-abs(z-z0)/(z0*.02+.01)); s+=texture(tI,q)*k; w+=k; } o=s/w; }`, { tI: U(null), uDir: U(new THREE.Vector2()) });
-    this.M.vol = this.mat(/* glsl */`${DEPTH} uniform sampler2D tDither,tMoonZ,tGobo; uniform mat4 uMoonM,uGoboM; uniform vec3 uMoonDir,uMoonCol,uCam; uniform float uMoonOn,uFrame,uTime,uLampLevel; uniform vec4 uAllL[31],uAllC[31]; uniform vec4 uCandle[12];
+    this.M.vol = this.mat(/* glsl */`${DEPTH} uniform sampler2D tDither,tMoonZ,tGobo; uniform mat4 uMoonM,uGoboM; uniform vec3 uMoonDir,uMoonCol,uCam; uniform float uMoonOn,uFrame,uTime,uLampLevel; uniform vec4 uAllL[LAMPS],uAllC[LAMPS]; uniform vec4 uCandle[12];
       MISTDECL
       void main(){ float d=texture(tDepth,uv).r; vec3 p=posAt(uv,d); vec3 r=p-uCam; float L=length(r); r/=L; float dn=fract(texelFetch(tDither,ivec2(gl_FragCoord.xy)&127,0).r+uFrame*.618); bool ext=d>=.5; vec3 c=vec3(0.); float T=1.;
         float Lw=ext?min(L,(1.66-abs(uCam.x)*sign(uCam.x*r.x))/max(abs(r.x),1e-3)):L; Lw=min(Lw,14.);
         if(uMoonOn>.01){ float ph=.35+1.9*pow(max(dot(r,uMoonDir),0.),5.)+.25*pow(max(-dot(r,uMoonDir),0.),2.); const int S=22; float dt=Lw/float(S); float a=0.; for(int i=0;i<S;i++){ vec3 q=uCam+r*(float(i)+dn)*dt; vec4 m=uMoonM*vec4(q,1.); vec2 k=m.xy*.5+.5; float z=m.z*.5+.5; float s=step(z-.0008,texture(tMoonZ,k).r); vec4 g=uGoboM*vec4(q,1.); s*=mix(1.,.2,textureLod(tGobo,g.xy*.5+.5,2.5).r); float den=.8+.4*sin(q.x*3.+uTime*.13+sin(q.z*2.1-uTime*.09)*2.)*sin(q.y*4.1-uTime*.07); a+=s*den; } c+=uMoonCol*ph*a*dt*.030; }
-        for(int i=0;i<31;i++){ vec3 q=uAllL[i].xyz-uCam; float t=dot(q,r); float h=sqrt(max(dot(q,q)-t*t,uAllL[i].w*uAllL[i].w*1.6)); c+=uAllC[i].rgb*(atan((Lw-t)/h)+atan(t/h))/h*.00085*uLampLevel; }
+        for(int i=0;i<LAMPS;i++){ vec3 q=uAllL[i].xyz-uCam; float t=dot(q,r); float h=sqrt(max(dot(q,q)-t*t,uAllL[i].w*uAllL[i].w*1.6)); c+=uAllC[i].rgb*(atan((Lw-t)/h)+atan(t/h))/h*.00085*uLampLevel; }
         for(int i=0;i<12;i++){ vec3 q=uCandle[i].xyz+vec3(0.,.012,0.)-uCam; float t=dot(q,r); float h=sqrt(max(dot(q,q)-t*t,.0004)); float near=max(t,.2); c+=vec3(1.,.45,.13)*uCandle[i].w*(atan((Lw-t)/h)+atan(t/h))/h*.00011*min(1.,near); }
         if(ext){ vec4 m=mist(uCam+r*Lw,r,L-Lw,dn); T=m.a; c+=m.rgb; }
         o=vec4(c,T); }`, {});
@@ -77,7 +79,7 @@ export class Pipeline {
 
   /** Give the volumetric pass its mist and share the interior's uniforms. */
   bind(interior, world, tex) {
-    this.in = interior; this.world = world; const I = interior.U; this.M.vol.fragmentShader = this.M.vol.fragmentShader.replace('MISTDECL', world.mistGLSL); Object.assign(this.M.vol.uniforms, { tMoonZ: I.tMoonZ, tGobo: I.tGobo, uMoonM: I.uMoonM, uGoboM: I.uGoboM, uMoonDir: I.uMoonDir, uMoonCol: I.uMoonCol, uMoonOn: I.uMoonOn, uAllL: I.uAllL, uAllC: I.uAllC, uCandle: I.uCandle, uLampLevel: I.uLampLevel, tDither: I.tDither, ...world.mistUniforms });
+    this.in = interior; this.world = world; const I = interior.U; this.M.vol.fragmentShader = this.M.vol.fragmentShader.replace('MISTDECL', world.mistGLSL).replaceAll('LAMPS', String(interior.car.lights.length)); Object.assign(this.M.vol.uniforms, { tMoonZ: I.tMoonZ, tGobo: I.tGobo, uMoonM: I.uMoonM, uGoboM: I.uGoboM, uMoonDir: I.uMoonDir, uMoonCol: I.uMoonCol, uMoonOn: I.uMoonOn, uAllL: I.uAllL, uAllC: I.uAllC, uCandle: I.uCandle, uLampLevel: I.uLampLevel, tDither: I.tDither, ...world.mistUniforms });
     for (const m of ['ao', 'mb', 'dof', 'out']) this.M[m].uniforms.tDither = { value: tex.dither };
     // Moon shadow: the carriage seen from the moon. Gobo: the passing forest seen from the moon.
     const z = new THREE.DepthTexture(2560, 1280, THREE.FloatType); z.minFilter = z.magFilter = NEAR; this.moonRT = new THREE.WebGLRenderTarget(2560, 1280, { depthTexture: z, depthBuffer: true, type: THREE.UnsignedByteType }); this.moonCam = new THREE.OrthographicCamera(-7.5, 7.5, 3.75, -3.75, 0, 24); I.tMoonZ.value = z;
@@ -114,12 +116,12 @@ export class Pipeline {
 
     r.setRenderTarget(T.A); r.setClearColor(0, 1); r.clear(true, true, false); this.depthRange(0, 0.5); r.render(this.in.opaque, cam); this.depthRange(0.5, 1); this.world.render(r, camE); this.depthRange(0, 1);
     G.tDepth.value = T.A.depthTexture; const pr = cam.projectionMatrix.elements;
-    M.ao.uniforms.tN.value = T.A.textures[1]; M.ao.uniforms.uView.value.copy(cam.matrixWorldInverse); M.ao.uniforms.uFoc.value.set(pr[0], pr[5]); this.pass(M.ao, T.ao); M.blur.uniforms.tI.value = T.ao.texture; M.blur.uniforms.uDir.value.set(1, 0); this.pass(M.blur, T.ao2); M.blur.uniforms.tI.value = T.ao2.texture; M.blur.uniforms.uDir.value.set(0, 1); this.pass(M.blur, T.ao);
+    M.ao.uniforms.uFoc.value.set(pr[0], pr[5]); this.pass(M.ao, T.ao); M.blur.uniforms.tI.value = T.ao.texture; M.blur.uniforms.uDir.value.set(1, 0); this.pass(M.blur, T.ao2); M.blur.uniforms.tI.value = T.ao2.texture; M.blur.uniforms.uDir.value.set(0, 1); this.pass(M.blur, T.ao);
     this.pass(M.vol, T.vol); M.blur.uniforms.tI.value = T.vol.texture; M.blur.uniforms.uDir.value.set(1, 0); this.pass(M.blur, T.vol2); M.blur.uniforms.tI.value = T.vol2.texture; M.blur.uniforms.uDir.value.set(0, 1); this.pass(M.blur, T.vol);
-    M.comp.uniforms.tI.value = T.A.textures[0]; M.comp.uniforms.tAO.value = T.ao.texture; M.comp.uniforms.tVol.value = T.vol.texture; r.setRenderTarget(T.B); r.clear(true, true, false); this.pass(M.comp, T.B);
+    M.comp.uniforms.tI.value = T.A.texture; M.comp.uniforms.tAO.value = T.ao.texture; M.comp.uniforms.tVol.value = T.vol.texture; r.setRenderTarget(T.B); r.clear(true, true, false); this.pass(M.comp, T.B);
     const fb = (t) => r.properties.get(t).__webglFramebuffer; gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fb(T.A)); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, fb(T.B)); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.DEPTH_BUFFER_BIT, gl.NEAREST); r.resetState(); r.setRenderTarget(null);
     r.setRenderTarget(T.B); this.depthRange(0.5, 1); this.world.renderParticles(r, camE); this.depthRange(0, 0.5); r.render(this.in.panes, cam); this.depthRange(0, 1);
-    this.copy ??= this.mat('uniform sampler2D tI; void main(){ o=texture(tI,uv); }', { tI: { value: null } }); this.copy.uniforms.tI.value = T.B.texture; this.pass(this.copy, T.copy); I.tScene.value = T.copy.texture; r.setRenderTarget(T.B); this.depthRange(0, 0.5); r.render(this.in.glass, cam); r.render(this.in.fx, cam); this.depthRange(0, 1);
+    this.copy ??= this.mat('uniform sampler2D tI; void main(){ o=texture(tI,uv); }', { tI: { value: null } }); this.copy.uniforms.tI.value = T.B.texture; this.pass(this.copy, T.copy); I.tScene.value = T.copy.texture; r.setRenderTarget(T.B); this.depthRange(0, 0.5); r.render(this.in.glass, cam); I.tSoftZ.value = T.A.depthTexture; I.uSoft.value.set(cam.near, cam.far, 0, 0); r.render(this.in.fx, cam); this.depthRange(0, 1);
     cam.projectionMatrix.copy(base[0]); camE.projectionMatrix.copy(base[1]); for (const c of [cam, camE]) c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
 
     const [H0, H1] = f % 2 ? T.hist : [T.hist[1], T.hist[0]], u = M.taa.uniforms; u.tI.value = T.B.texture; u.tH.value = H0.texture; u.uReset.value = this.reset ? 1 : 0; u.uJit.value.set(-jx, -jy); this.pass(M.taa, H1); this.pass(M.vel, T.vel);

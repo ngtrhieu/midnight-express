@@ -1,5 +1,5 @@
 // What you hear. Wheels keep time with the train, wood and glass answer its sway,
-// and somewhere past the far door a gramophone is playing.
+// and at the front of the car a gramophone is playing: go and stand by it, or walk away.
 import { rng, clamp, mix, noise1 } from '../geo/rng.js';
 import { BAYS } from '../carriage/plan.js';
 import { AXLES } from '../world/ride.js';
@@ -7,7 +7,7 @@ const NEXT = [-12.65, -10.25, 10.25, 12.65], AHEAD = 0.3; // the neighbours' nea
 
 export class Sound {
   /** `make` opens the audio device; it is only called once somebody asks to hear something. */
-  constructor(world, make = () => new (window.AudioContext ?? window.webkitAudioContext)()) { this.w = world; this.make = make; this.on = false; this.r = rng(1899); this.laid = 0; this.next = { glass: 5, creak: 3 }; this.was = 0; this.tick = 0; this.has = {}; }
+  constructor(world, horn, make = () => new (window.AudioContext ?? window.webkitAudioContext)()) { this.w = world; this.horn = horn; this.make = make; this.playing = true; this.pos = 0; this.long = 200; this.on = false; this.r = rng(1899); this.laid = 0; this.next = { glass: 5, creak: 3 }; this.was = 0; this.tick = 0; this.has = {}; }
 
   /** Call from a key press or a tap. Returns whether sound is now on. */
   toggle() {
@@ -39,13 +39,22 @@ export class Sound {
     const wheel = (z, v, f) => { const l = this.eq('lowpass', f, 0.5, this.spot(0, -0.6, z, 2.2, 0.8, all)), g = this.gain(v, l); const a = this.gain(0.55, this.arch); g.connect(a); return g; }; this.wheels = [wheel(-4.75, 0.62, 1500), wheel(4.75, 0.62, 1500), wheel(-11, 0.40, 420), wheel(11, 0.40, 420)];
     // Outside the glass, one ear at a time.
     this.gust = [-1, 1].map((s) => { const g = this.gain(0, this.spot(s * 2.1, 1.6, 0, 2, 0.6, all)), f = this.eq('bandpass', 500, 0.9, g); return { s, g, f }; }); this.hush = this.gain(0, all);
-    // The gramophone, past the far door.
-    this.song = this.gain(0); const horn = this.eq('lowpass', 2700, 0.4, this.spot(0.35, 1.25, -7.2, 3.2, 0.85, all)); this.song.connect(horn); this.song.connect(this.gain(0.35, this.wet));
+    // The gramophone. All of it leaves by the mouth of the horn: bright in front of it, duller behind, and thinner
+    // with every step away, until at the far end it is mostly what the room gives back.
+    const { p, d } = this.horn, mouth = this.spot(...p, 1.3, 0.75, all); mouth.panningModel = 'HRTF'; mouth.coneInnerAngle = 110; mouth.coneOuterAngle = 300; mouth.coneOuterGain = 0.42; if (mouth.orientationX) ['X', 'Y', 'Z'].forEach((k, i) => (mouth[`orientation${k}`].value = d[i])); else mouth.setOrientation(...d);
+    this.song = this.gain(1); this.air = this.eq('lowpass', 3000, 0.3, mouth); this.echo = this.gain(0.2, this.wet); this.song.connect(this.air); this.song.connect(this.echo);
   }
   start_rumble(b) { this.loop(b, this.low); this.loop(b, this.roar, 4); this.loop(b, this.humTap, 7); }
   start_wind(b) { this.gust.forEach((g, i) => this.loop(b, g.f, i * 3.1)); this.loop(b, this.eq('lowpass', 900, 0.3, this.hush), 5); }
   start_room(b) { const v = this.c.createConvolver(); v.normalize = false; v.buffer = b; this.wet.connect(v); v.connect(this.out); }
-  start_waltz(b) { this.loop(b, this.song); this.song.gain.setTargetAtTime(0.95, this.c.currentTime, 1.2); }
+  start_waltz(b) { this.long = b.duration; if (this.playing) this.needle(); }
+  /** Put the needle down where it was lifted. The platter takes a moment to come up to speed. */
+  needle() { const b = this.has.waltz?.[0]; if (!b || this.disc) return; const t = this.c.currentTime, s = this.c.createBufferSource(), g = this.gain(0, this.song); s.buffer = b; s.loop = true; s.connect(g); s.playbackRate.setValueAtTime(0.55, t); s.playbackRate.setTargetAtTime(1, t, 0.32); g.gain.setTargetAtTime(1.25, t + 0.05, 0.18); s.start(t, this.pos % b.duration); this.disc = { s, g }; }
+  record(on) { this.playing = on; if (!this.c) return; if (on) return this.needle(); const k = this.disc, t = this.c.currentTime; this.disc = null; if (!k) return; k.s.playbackRate.cancelScheduledValues(t); k.s.playbackRate.setTargetAtTime(0.35, t, 0.5); k.g.gain.cancelScheduledValues(t); k.g.gain.setTargetAtTime(0, t, 0.22); k.s.stop(t + 1.6); }
+  /** How far through the side the needle has got, 0 to 1. */
+  progress() { return (this.pos % this.long) / this.long; }
+  /** One touch, one sound, where it happened. */
+  at(name, p, v, speed = 1) { if (this.on && this.has[name]) this.pop(name, this.c.currentTime, v, p, speed * this.r.range(0.96, 1.04)); }
 
   play(name, at, v, to, speed = 1) { const s = this.has[name]; if (!s) return; const n = this.c.createBufferSource(), g = this.gain(v, to); n.buffer = this.r.pick(s); n.playbackRate.value = speed; n.connect(g); n.onended = () => g.disconnect(); n.start(Math.max(at, this.c.currentTime)); return g; }
   /** One small sound at a place in the carriage, gone when it has faded. */
@@ -53,7 +62,7 @@ export class Sound {
 
   /** Once a frame, with the camera. */
   update(dt, cam, calm) {
-    if (!this.on || this.c.state !== 'running') return; const w = this.w, T = w.track, now = this.c.currentTime, r = this.r, v = w.speed / 20, far = w.ride.far;
+    if (this.playing) this.pos += dt; if (!this.on || this.c.state !== 'running') return; const w = this.w, T = w.track, now = this.c.currentTime, r = this.r, v = w.speed / 20, far = w.ride.far;
     // Every wheel meets every joint, when the train really gets there. The front axles find it first.
     if (this.has.clack) {
       const end = far + w.speed * AHEAD; if (this.laid < far - 1 || this.laid > end) this.laid = far; const span = (list, bus) => list.forEach((z, i) => w.ride.marks(this.laid, end, z, (d, hard) => this.play('clack', now + (d - far) / w.speed, 0.8 * Math.min(1.7, hard) * r.range(0.88, 1.08), this.wheels[bus + (i > 1 ? 1 : 0)], r.range(0.95, 1.05) * (hard > 1.2 ? 0.86 : 1)))); span(AXLES, 0); span(NEXT, 2); this.laid = end;
@@ -66,6 +75,7 @@ export class Sound {
     // The slow things: where you are, and what the train is passing.
     const go = (p, x, k = 0.4) => p.setTargetAtTime(x, now, k), arch = T.bridge(w.s), snow = w.snow ?? 0.4, t = now * 0.21, L = this.c.listener, e = cam.matrixWorld.elements, seat = [cam.position.x, cam.position.y, cam.position.z, -e[8], -e[9], -e[10], e[4], e[5], e[6]];
     if (L.positionX) ['positionX', 'positionY', 'positionZ', 'forwardX', 'forwardY', 'forwardZ', 'upX', 'upY', 'upZ'].forEach((k, i) => go(L[k], seat[i], 0.09)); else { L.setPosition(...seat.slice(0, 3)); L.setOrientation(...seat.slice(3)); }
+    const h = this.horn.p, away = Math.hypot(seat[0] - h[0], seat[1] - h[1], seat[2] - h[2]); go(this.air.frequency, 1350 + 4600 / (1 + (away / 2.6) ** 1.6), 0.15); go(this.echo.gain, 0.30 / (1 + 0.16 * away), 0.15);
     go(this.low.frequency, mix(125, 78, arch) * (0.8 + 0.2 * v)); go(this.body.gain, 0.085 * v * v * (1 - 0.45 * arch) * (1 + 0.25 * noise1(now * 0.9, 81))); go(this.hollow.gain, 0.42 * arch); go(this.hush.gain, 0.016 + 0.022 * snow);
     for (const { s, g, f } of this.gust) { const open = T.open(w.s, s), blow = clamp(0.45 + 0.42 * noise1(t, 90 + s) + 0.25 * noise1(t * 2.9, 95 + s)); go(g.gain, (0.05 + 0.17 * blow) * (0.45 + 0.55 * open) * (0.6 + 0.7 * snow) * (1 + 0.5 * arch)); go(f.frequency, 330 + 420 * blow + 140 * open); }
   }
