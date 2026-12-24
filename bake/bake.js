@@ -1,9 +1,12 @@
 // The light baker: a small WebGPU path tracer that walks light through the carriage.
 // For every vertex and lightmap texel it gathers three separate layers:
 //   A  the electric lamps (colour + dominant direction)   B  the candles   C  sky through left/right windows
-// They stay separate so that candles can flicker and the forest can dim the windows at run time.
+// They stay separate so that candles can flicker and the forest can dim the windows at run time. For the lamps it
+// also notes how much came from each of the nearest twelve, so that any one of them can be switched off by itself.
 import { buildCarriage, UNBAKED } from '../src/carriage/index.js';
+import { chunkOf } from '../src/carriage/plan.js';
 import { surfaceNormal } from '../src/geo/kit.js';
+import { nearLamps, NEAR } from '../src/carriage/lamps.js';
 import { encodeLight } from '../src/render/lightfile.js';
 import { LIGHT_SCALE } from '../src/render/lightscale.js';
 
@@ -16,7 +19,7 @@ const ALBEDO = {
   carpet: [0.2, 0.035, 0.035], parquet: [0.2, 0.09, 0.045], ceiling: [0.05, 0.05, 0.085], leather: [0.5, 0.5, 0.5], paper: [0.72, 0.65, 0.5], fabric: [0.6, 0.6, 0.6], plaid: [0.3, 0.2, 0.15], inlay: [0.4, 0.24, 0.11],
   porcelain: [0.8, 0.79, 0.75], shade: [0.75, 0.6, 0.42], shadeglass: [0.5, 0.45, 0.35], thread: [0.55, 0.38, 0.14], stainedDoor: [0.2, 0.2, 0.2], marble: [0.7, 0.68, 0.64], blocker: [0.05, 0.05, 0.06], cake: [0.85, 0.8, 0.75], plush: [0.7, 0.7, 0.7], snow: [0.85, 0.87, 0.9], wax: [0.8, 0.7, 0.55], petal: [0.8, 0.75, 0.7],
 };
-const NO_BLOCK = new Set(['pane', 'stained', 'glass', 'globeglass', 'etched', 'bulb', 'starlight', 'globe', 'moonglobe', 'wine', 'glassbead']);
+const NO_BLOCK = new Set(['pane', 'stained', 'glass', 'globeglass', 'etched', 'bulb', 'starlight', 'globe', 'moonglobe', 'wine', 'glassbead', 'crystal', 'card']); // cards move about, so they must not leave shadows
 
 function buildBVH(tb, n) { // tb: per-triangle bounds, 6 floats
   const idx = new Uint32Array(n), nodes = new Float32Array(2 * n * 8), U = new Uint32Array(nodes.buffer); for (let i = 0; i < n; i++) idx[i] = i;
@@ -46,6 +49,9 @@ struct Params { first: u32, count: u32, seed: u32, spp: u32, nl: u32, a: u32, b:
 @group(0) @binding(3) var<storage, read> pts: array<vec4f>;
 @group(0) @binding(4) var<storage, read_write> acc: array<vec4f>;
 @group(0) @binding(5) var<uniform> P: Params;
+@group(0) @binding(6) var<storage, read> near: array<u32>;
+@group(0) @binding(7) var<storage, read_write> shares: array<f32>;
+var<private> mine: array<f32, 12>;
 var<private> rs: vec2u;
 fn rnd() -> f32 { // pcg2d
   rs = rs * 1664525u + 1013904223u; rs.x += rs.y * 1664525u; rs.y += rs.x * 1664525u; rs ^= rs >> vec2u(16u); rs.x += rs.y * 1664525u; rs.y += rs.x * 1664525u; rs ^= rs >> vec2u(16u);
@@ -66,30 +72,31 @@ fn trace(o: vec3f, d: vec3f, tmax: f32, any: bool) -> Hit {
   }
   return h; }
 fn basis(n: vec3f) -> mat3x3f { let s = select(-1.0, 1.0, n.z >= 0.0); let a = -1.0 / (s + n.z); let b = n.x * n.y * a; return mat3x3f(vec3f(1.0 + s * n.x * n.x * a, s * b, -s * n.x), vec3f(b, s + n.y * n.y * a, -n.y), n); }
-struct Dir { e: vec3f, d: vec3f }
+struct Dir { e: vec3f, d: vec3f, i: u32 }
 // One light sample from a group (0 lamps, 1 candles), chosen in proportion to its unshadowed reach.
 fn direct(p: vec3f, n: vec3f, g: f32) -> Dir {
   var tot = 0.0; var pick = 0u; var pw = 0.0;
   for (var i = 0u; i < P.nl; i++) { let l = lights[i]; if ((l.kind == 1.0) != (g == 1.0)) { continue; } let v = l.p - p; let d2 = dot(v, v) + 0.004; let w = l.w / d2 * (0.15 + max(0.0, dot(n, v) / sqrt(d2) + 0.25)); if (w <= 0.0) { continue; } tot += w; if (rnd() * tot < w) { pick = i; pw = w; } }
-  if (pw <= 0.0) { return Dir(vec3f(0.0), vec3f(0.0)); }
+  if (pw <= 0.0) { return Dir(vec3f(0.0), vec3f(0.0), 0u); }
   let l = lights[pick]; var W = tot / pw; var q: vec3f; var E: vec3f; var lim: f32;
   if (l.shade.y > 0.0 && rnd() < 0.5) { // the glowing shade
     W *= 2.0; let t = rnd(); let a = rnd() * 6.2831853; let r = mix(l.shade.y, l.shade.w, t) * 1.035; let y = mix(l.shade.x, l.shade.z, t); let sl = vec2f(l.shade.z - l.shade.x, l.shade.y - l.shade.w); let nl = normalize(vec3f(cos(a) * sl.x, sl.y, sin(a) * sl.x));
     q = l.p + vec3f(cos(a) * r, y, sin(a) * r); let v = q - p; let d2 = dot(v, v); let d = v / sqrt(d2); let A = 6.2831853 * r * length(sl); E = l.glow * max(0.0, dot(n, d)) * max(0.0, -dot(nl, d)) * A / (3.14159265 * max(d2, 0.0004)); lim = sqrt(d2) - 0.002;
   } else { if (l.shade.y > 0.0) { W *= 2.0; }
     let c = l.p - p; let dl = length(c); let b = basis(c / dl); let a = rnd() * 6.2831853; let r = sqrt(rnd()) * l.r; q = l.p + (b[0] * cos(a) + b[1] * sin(a)) * r; let v = q - p; let d2 = dot(v, v); E = l.c * max(0.0, dot(n, v) / sqrt(d2)) / max(d2, l.r * l.r); lim = sqrt(d2) - l.r * 1.05; }
-  if (E.x + E.y + E.z <= 0.0 || lim <= 0.0) { return Dir(vec3f(0.0), vec3f(0.0)); }
-  let d = normalize(q - p); let h = trace(p + n * 0.0008 + d * 0.0006, d, lim, true); if (h.tri != 0xffffffffu) { return Dir(vec3f(0.0), vec3f(0.0)); }
-  return Dir(min(E * W, vec3f(60.0)), d); }
+  if (E.x + E.y + E.z <= 0.0 || lim <= 0.0) { return Dir(vec3f(0.0), vec3f(0.0), 0u); }
+  let d = normalize(q - p); let h = trace(p + n * 0.0008 + d * 0.0006, d, lim, true); if (h.tri != 0xffffffffu) { return Dir(vec3f(0.0), vec3f(0.0), 0u); }
+  return Dir(min(E * W, vec3f(60.0)), d, pick); }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.3, 0.6, 0.1)); }
 @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) {
   if (id.x >= P.count) { return; } let k = P.first + id.x; rs = vec2u(k * 7919u + P.seed * 26699u, P.seed * 104729u + k); rnd();
-  let P0 = pts[k * 2u].xyz; let N0 = pts[k * 2u + 1u].xyz; var A = vec3f(0.0); var D = vec3f(0.0); var B = vec3f(0.0); var C = vec2f(0.0); var bad = 0.0;
+  let P0 = pts[k * 2u].xyz; let N0 = pts[k * 2u + 1u].xyz; var A = vec3f(0.0); var D = vec3f(0.0); var B = vec3f(0.0); var C = vec2f(0.0); var bad = 0.0; let chunk = u32(pts[k * 2u].w) * 12u;
   for (var s = 0u; s < P.spp; s++) {
     var p = P0; var n = N0; var th = vec3f(1.0); var d0 = vec3f(0.0); var ind = vec3f(0.0);
     for (var b = 0u; b < 6u; b++) {
       let a = direct(p, n, 0.0); let c = direct(p, n, 1.0); B += th * c.e;
       if (b == 0u) { A += a.e; D += a.d * lum(a.e); } else { ind += th * a.e; }
+      let got = lum(th * a.e); if (got > 0.0) { for (var j = 0u; j < 12u; j++) { if (near[chunk + j] == a.i) { mine[j] += got; } } }
       let u = rnd(); let f = rnd() * 6.2831853; let q = sqrt(u); let d = normalize(basis(n) * vec3f(q * cos(f), q * sin(f), sqrt(1.0 - u))); if (b == 0u) { d0 = d; }
       let h = trace(p + n * 0.0008, d, 100.0, false);
       if (h.tri == 0xffffffffu) { let sky = lum(th) * select(0.5, mix(0.65, 1.0, d.y), d.y > 0.0); if (d.x < 0.0) { C.x += sky; } else { C.y += sky; } break; }
@@ -99,7 +106,8 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(0.3, 0.6, 0.1)); }
     }
     A += ind; D += d0 * lum(ind);
   }
-  acc[k * 3u] += vec4f(A, bad); acc[k * 3u + 1u] += vec4f(D, C.x); acc[k * 3u + 2u] += vec4f(B, C.y); }`;
+  acc[k * 3u] += vec4f(A, bad); acc[k * 3u + 1u] += vec4f(D, C.x); acc[k * 3u + 2u] += vec4f(B, C.y);
+  for (var j = 0u; j < 12u; j++) { shares[k * 12u + j] += mine[j]; } }`;
 
 
 
@@ -114,28 +122,29 @@ async function main() {
 
   // Everything that wants light: vertices first, then lightmap texels.
   const baked = car.meshes.filter((m) => !UNBAKED.has(m.material) && !m.lm), nv = baked.reduce((s, m) => s + m.count, 0), nx = car.charts.reduce((s, c) => s + c.w * c.h, 0), np = nv + nx, pts = new Float32Array(np * 8); let k = 0;
-  for (const m of baked) for (let i = 0; i < m.count; i++, k++) for (let j = 0; j < 3; j++) { pts[k * 8 + j] = m.pos[i * 3 + j]; pts[k * 8 + 4 + j] = m.nrm[i * 3 + j]; }
-  for (const c of car.charts) { const M = c.M.elements, N = c.N.elements; for (let j = 0; j < c.h; j++) for (let i = 0; i < c.w; i++, k++) { const u = i / (c.w - 1), v = j / (c.h - 1), p = c.f(u, v), n = c.normal ? c.normal(u, v) : surfaceNormal(c.f, u, v, 1e-3, c.sgn); for (let a = 0; a < 3; a++) { pts[k * 8 + a] = M[a] * p[0] + M[a + 4] * p[1] + M[a + 8] * p[2] + M[a + 12]; pts[k * 8 + 4 + a] = N[a] * n[0] + N[a + 4] * n[1] + N[a + 8] * n[2]; } } }
+  for (const m of baked) for (let i = 0; i < m.count; i++, k++) { pts[k * 8 + 3] = m.chunk; for (let j = 0; j < 3; j++) { pts[k * 8 + j] = m.pos[i * 3 + j]; pts[k * 8 + 4 + j] = m.nrm[i * 3 + j]; } }
+  for (const c of car.charts) { const M = c.M.elements, N = c.N.elements; for (let j = 0; j < c.h; j++) for (let i = 0; i < c.w; i++, k++) { const u = i / (c.w - 1), v = j / (c.h - 1), p = c.f(u, v), n = c.normal ? c.normal(u, v) : surfaceNormal(c.f, u, v, 1e-3, c.sgn); pts[k * 8 + 3] = chunkOf(M[14]); for (let a = 0; a < 3; a++) { pts[k * 8 + a] = M[a] * p[0] + M[a + 4] * p[1] + M[a + 8] * p[2] + M[a + 12]; pts[k * 8 + 4 + a] = N[a] * n[0] + N[a + 4] * n[1] + N[a + 8] * n[2]; } } }
   say(`${nv} vertices + ${nx} texels to light`);
 
   const L = new Float32Array(car.lights.length * 16); car.lights.forEach((l, i) => { const cd = l.group === 'candle', s = cd ? LIGHT_SCALE.candle : LIGHT_SCALE.bulb, c = l.color.map((x) => x * l.watts * s), g = l.shade ? l.color.map((x, j) => x * l.watts * LIGHT_SCALE.glow * l.shade.tint[j] ** 1.5) : [0, 0, 0]; L.set([...l.p, l.r, ...c, cd ? 1 : 0, ...(l.shade ? [l.shade.y0, l.shade.r0, l.shade.y1, l.shade.r1] : [0, 0, 0, 0]), ...g, c[0] + c[1] + g[0] * 0.02], i * 16); });
 
   const ad = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' }), lim = { maxStorageBufferBindingSize: ad.limits.maxStorageBufferBindingSize, maxBufferSize: ad.limits.maxBufferSize }, dev = await ad.requestDevice({ requiredLimits: lim }); dev.onuncapturederror = (e) => say('GPU ' + e.error.message);
   const buf = (data, usage) => { const b = dev.createBuffer({ size: data.byteLength, usage: usage | GPUBufferUsage.COPY_DST }); dev.queue.writeBuffer(b, 0, data); return b; }, ST = GPUBufferUsage.STORAGE;
-  const acc = dev.createBuffer({ size: np * 48, usage: ST | GPUBufferUsage.COPY_SRC }), par = dev.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const near = new Uint32Array(7 * NEAR).fill(9999); for (let c = 0; c < 7; c++) near.set(nearLamps(car.lights, c), c * NEAR);
+  const acc = dev.createBuffer({ size: np * 48, usage: ST | GPUBufferUsage.COPY_SRC }), shares = dev.createBuffer({ size: np * 48, usage: ST | GPUBufferUsage.COPY_SRC }), par = dev.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const mod = dev.createShaderModule({ code: WGSL }); for (const m of (await mod.getCompilationInfo()).messages) say(`${m.type} ${m.lineNum}: ${m.message}`);
-  const pipe = await dev.createComputePipelineAsync({ layout: 'auto', compute: { module: mod, entryPoint: 'main' } }), bind = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [buf(bvh.nodes, ST), buf(TT, ST), buf(L, ST), buf(pts, ST), acc, par].map((b, i) => ({ binding: i, resource: { buffer: b } })) });
+  const pipe = await dev.createComputePipelineAsync({ layout: 'auto', compute: { module: mod, entryPoint: 'main' } }), bind = dev.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [buf(bvh.nodes, ST), buf(TT, ST), buf(L, ST), buf(pts, ST), acc, par, buf(near, ST), shares].map((b, i) => ({ binding: i, resource: { buffer: b } })) });
   const PER = 4, CH = 1 << 18; let t1 = performance.now();
   for (let s = 0; s < SPP; s += PER) { for (let f = 0; f < np; f += CH) { const n = Math.min(CH, np - f); dev.queue.writeBuffer(par, 0, new Uint32Array([f, n, s + 1, PER, car.lights.length, 0, 0, 0])); const e = dev.createCommandEncoder(), p = e.beginComputePass(); p.setPipeline(pipe); p.setBindGroup(0, bind); p.dispatchWorkgroups(Math.ceil(n / 64)); p.end(); dev.queue.submit([e.finish()]); } await dev.queue.onSubmittedWorkDone(); if (s % 64 === 0) say(`${s + PER}/${SPP} samples, ${((performance.now() - t1) / 1000).toFixed(1)} s`); }
-  const rd = dev.createBuffer({ size: np * 48, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = dev.createCommandEncoder(); e.copyBufferToBuffer(acc, 0, rd, 0, np * 48); dev.queue.submit([e.finish()]); await rd.mapAsync(GPUMapMode.READ); const R = new Float32Array(rd.getMappedRange()).slice(); for (let i = 0; i < R.length; i++) R[i] /= SPP;
+  const back = async (from) => { const rd = dev.createBuffer({ size: np * 48, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }), e = dev.createCommandEncoder(); e.copyBufferToBuffer(from, 0, rd, 0, np * 48); dev.queue.submit([e.finish()]); await rd.mapAsync(GPUMapMode.READ); const R = new Float32Array(rd.getMappedRange()).slice(); rd.destroy(); for (let i = 0; i < R.length; i++) R[i] /= SPP; return R; }, R = await back(acc), Q = await back(shares); // twelve numbers a point in each
 
   // Points buried inside something borrow their neighbours' light.
   const bad = new Uint8Array(np); for (let i = 0; i < np; i++) bad[i] = R[i * 12 + 3] > 0.45 ? 1 : 0; let nb = bad.reduce((a, b) => a + b, 0); say(`${nb} buried points`);
-  const W = new Float32Array(np * 12), wt = new Float32Array(np); const pull = (a, b) => { if (bad[a] && !bad[b]) { for (let c = 0; c < 12; c++) W[a * 12 + c] += R[b * 12 + c]; wt[a]++; } };
-  for (let it = 0; it < 6; it++) { W.fill(0); wt.fill(0); let o = 0; for (const m of baked) { for (let i = 0; i < m.idx.length; i += 3) for (const [x, y] of [[0, 1], [1, 2], [2, 0], [1, 0], [2, 1], [0, 2]]) pull(o + m.idx[i + x], o + m.idx[i + y]); o += m.count; } for (const c of car.charts) { for (let j = 0; j < c.h; j++) for (let i = 0; i < c.w; i++) { const a = o + j * c.w + i; if (!bad[a]) continue; if (i) pull(a, a - 1); if (i < c.w - 1) pull(a, a + 1); if (j) pull(a, a - c.w); if (j < c.h - 1) pull(a, a + c.w); } o += c.w * c.h; } for (let i = 0; i < np; i++) if (bad[i] && wt[i] > 0) { for (let c = 0; c < 12; c++) R[i * 12 + c] = W[i * 12 + c] / wt[i]; bad[i] = 0; } }
+  const W = new Float32Array(np * 12), V = new Float32Array(np * 12), wt = new Float32Array(np); const pull = (a, b) => { if (bad[a] && !bad[b]) { for (let c = 0; c < 12; c++) { W[a * 12 + c] += R[b * 12 + c]; V[a * 12 + c] += Q[b * 12 + c]; } wt[a]++; } };
+  for (let it = 0; it < 6; it++) { W.fill(0); V.fill(0); wt.fill(0); let o = 0; for (const m of baked) { for (let i = 0; i < m.idx.length; i += 3) for (const [x, y] of [[0, 1], [1, 2], [2, 0], [1, 0], [2, 1], [0, 2]]) pull(o + m.idx[i + x], o + m.idx[i + y]); o += m.count; } for (const c of car.charts) { for (let j = 0; j < c.h; j++) for (let i = 0; i < c.w; i++) { const a = o + j * c.w + i; if (!bad[a]) continue; if (i) pull(a, a - 1); if (i < c.w - 1) pull(a, a + 1); if (j) pull(a, a - c.w); if (j < c.h - 1) pull(a, a + c.w); } o += c.w * c.h; } for (let i = 0; i < np; i++) if (bad[i] && wt[i] > 0) { for (let c = 0; c < 12; c++) { R[i * 12 + c] = W[i * 12 + c] / wt[i]; Q[i * 12 + c] = V[i * 12 + c] / wt[i]; } bad[i] = 0; } }
   // A gentle despeckle for the lightmaps.
-  { let o = nv; for (const c of car.charts) { const src = R.slice(o * 12, (o + c.w * c.h) * 12); for (let j = 0; j < c.h; j++) for (let i = 0; i < c.w; i++) { let w = 0; const a = new Float64Array(12); for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const X = i + x, Y = j + y; if (X < 0 || Y < 0 || X >= c.w || Y >= c.h) continue; const g = (x ? 0.5 : 1) * (y ? 0.5 : 1), s = (Y * c.w + X) * 12; w += g; for (let m = 0; m < 12; m++) a[m] += src[s + m] * g; } for (let m = 0; m < 12; m++) R[(o + j * c.w + i) * 12 + m] = a[m] / w; } o += c.w * c.h; } }
-  const blob = await encodeLight(R, np, nv); say(`encoded ${(blob.size / 1e6).toFixed(1)} MB`);
+  for (const R1 of [R, Q, Q]) { let o = nv; for (const c of car.charts) { const src = R1.slice(o * 12, (o + c.w * c.h) * 12); for (let j = 0; j < c.h; j++) for (let i = 0; i < c.w; i++) { let w = 0; const a = new Float64Array(12); for (let y = -1; y <= 1; y++) for (let x = -1; x <= 1; x++) { const X = i + x, Y = j + y; if (X < 0 || Y < 0 || X >= c.w || Y >= c.h) continue; const g = (x ? 0.5 : 1) * (y ? 0.5 : 1), s = (Y * c.w + X) * 12; w += g; for (let m = 0; m < 12; m++) a[m] += src[s + m] * g; } for (let m = 0; m < 12; m++) R1[(o + j * c.w + i) * 12 + m] = a[m] / w; } o += c.w * c.h; } }
+  const blob = await encodeLight(R, Q, np, nv); say(`encoded ${(blob.size / 1e6).toFixed(1)} MB`);
   const res = await fetch('../assets/light.bin', { method: 'PUT', body: blob }); say(res.ok ? `saved, ${((performance.now() - t0) / 1000).toFixed(0)} s in all` : 'SAVE FAILED ' + res.status); window.done = true;
 }
 main().catch((e) => { say('FAILED ' + e.stack); window.done = true; });

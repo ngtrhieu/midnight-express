@@ -97,3 +97,22 @@ export function waltz(seed = 1899) {
   for (let i = 0; i < y.length; i++) { const s = i / WALTZ, on = smooth(0, 0.5, s) * smooth(seconds, seconds - 0.8, s); y[i] = clamp((y[i] + (w[i] ?? 0) * 0.018 + c[i] * 0.5) * on, -1, 1); }
   return { rate: WALTZ, data: y, start: 1.6, end: t };
 }
+
+// ---------------------------------------------------------------- things you can touch
+const hush = (rate, seconds, seed, type, f, q, shape) => { const r = rng(seed), x = new Float32Array(Math.floor(rate * seconds)); for (let i = 0; i < x.length; i++) x[i] = r.pm(1); filter(x, rate, type, f, q); for (let i = 0; i < x.length; i++) x[i] *= shape(i / rate, i / x.length); return x; };
+/** A lamp's little brass switch: over, and home. */
+export function click(rate, seed) { const r = rng(seed), x = new Float32Array(Math.floor(rate * 0.12)); for (const [at, v] of [[0.002, 0.6], [0.002 + r.range(0.018, 0.026), 1]]) for (const [f, a, s] of [[1900, 0.5, 0.018], [3350, 0.6, 0.012], [5200, 0.35, 0.007], [620, 0.5, 0.02]]) ring(x, rate, at, f * (1 + r.pm(0.05)), v * a, s, 0.0002, r() * 6); return peak(x, 0.6); }
+/** A breath across a flame. */
+export function puff(rate, seed) { return peak(hush(rate, 0.42, seed, 'band', 620, 0.6, (t) => smooth(0, 0.03, t) * Math.exp(-t * 13)), 0.5); }
+/** A match: the scratch, the catch, and the quiet after it. */
+export function match(rate, seed) { const r = rng(seed), x = hush(rate, 0.95, seed, 'high', 2400, 0.7, (t) => (t < 0.16 ? smooth(0, 0.03, t) * (0.45 + 0.55 * Math.abs(Math.sin(t * 190))) * 0.6 : 1.0 * Math.exp(-(t - 0.16) * 9) * smooth(0.16, 0.19, t))), low = hush(rate, 0.95, seed + 1, 'low', 420, 0.7, (t) => smooth(0.16, 0.22, t) * Math.exp(-Math.max(0, t - 0.2) * 7) * 2.2); for (let i = 0; i < x.length; i++) x[i] += low[i]; void r; return peak(x, 0.5); }
+export function tick(rate, seed) { const r = rng(seed), x = new Float32Array(Math.floor(rate * 0.06)); for (const [f, a, s] of [[4100, 0.6, 0.012], [6700, 0.4, 0.008], [2300, 0.4, 0.014]]) ring(x, rate, 0.001, f * (1 + r.pm(0.02)), a, s, 0.0002, r() * 6); return peak(x, 0.4); }
+/** A wooden whistle, two notes, blown by somebody small. */
+export function toot(rate, seed) { const r = rng(seed), n = Math.floor(rate * 0.95), x = new Float32Array(n), air = hush(rate, 0.95, seed, 'band', 1500, 1.2, () => 1); let p = 0; for (let i = 0; i < n; i++) { const t = i / rate, e = smooth(0, 0.03, t) * (1 - smooth(0.17, 0.23, t)) + smooth(0.30, 0.34, t) * (1 - smooth(0.72, 0.90, t)); p += (TAU * 1) / rate * (1 + 0.004 * Math.sin(TAU * 5.5 * t)); let v = 0; for (const f of [622, 784, 932]) v += Math.sin(p * f) + 0.22 * Math.sin(p * f * 2) + 0.08 * Math.sin(p * f * 3); x[i] = (v * 0.2 + air[i] * 0.55) * e; } void r; return peak(x, 0.55); }
+export function chuff(rate, seed) { return peak(hush(rate, 0.16, seed, 'band', 1100, 0.7, (t) => smooth(0, 0.012, t) * Math.exp(-t * 34)), 0.5); }
+export function paper(rate, seed) { const r = rng(seed), grit = Array.from({ length: 14 }, () => [r() * 0.3, r.range(0.4, 1), r.range(40, 160)]); return peak(hush(rate, 0.4, seed, 'high', 1900, 0.6, (t) => { let e = 0.12 * smooth(0, 0.05, t) * (1 - smooth(0.25, 0.4, t)); for (const [a, v, k] of grit) if (t > a) e += v * Math.exp(-(t - a) * k) * 0.5; return e; }), 0.42); }
+/** A chessman set down on its felt. */
+export function wood(rate, seed) { const r = rng(seed), x = new Float32Array(Math.floor(rate * 0.2)); for (const [f, a, s] of [[410, 0.8, 0.05], [870, 0.6, 0.035], [1490, 0.35, 0.022], [2600, 0.15, 0.012]]) ring(x, rate, 0.002, f * (1 + r.pm(0.06)), a, s, 0.0006, r() * 6); return peak(x, 0.6); }
+export function cloth(rate, seed) { return peak(hush(rate, 0.7, seed, 'band', 950, 0.5, (t) => smooth(0, 0.14, t) * Math.exp(-Math.max(0, t - 0.14) * 7) * (0.8 + 0.2 * Math.sin(t * 47 + seed))), 0.35); }
+/** Something small leaving a tablecloth, or coming back to it. */
+export function lift(rate, seed) { const x = hush(rate, 0.26, seed, 'band', 1300, 0.6, (t) => 0.4 * smooth(0, 0.05, t) * Math.exp(-t * 16)), y = wood(rate, seed); for (let i = 0; i < y.length; i++) x[i] += y[i] * 0.28; return peak(x, 0.42); }

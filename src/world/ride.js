@@ -36,25 +36,28 @@ export class Ride {
   }
 }
 
+export const ITEM_ROWS = 5; // rest and size | rattle | glow, nod | turn | shift, held
 /** Everything loose on the tables: glasses that rock, flowers that nod, drinks that slop. */
 export class Rattle {
   constructor(items) {
-    if (items.length > 255) throw new Error('Too many loose things.'); this.data = new Float32Array(256 * 3 * 4); this.items = items;
-    items.forEach((q, i) => { const o = (i + 1) * 4, h = (n) => noise1(i * 7.3 + 0.5, n) * 0.5 + 0.5; this.data.set([...q.p, q.R], o); q.h = h; q.f = q.liquid ? 0 : mix(6.5, 10.5, h(3)); q.a = [spring(q.f, 0.10), spring(q.f * 1.07, 0.10), spring(q.f * 0.8, 0.16)]; q.b = [spring(mix(1.9, 3.1, h(4)), 0.11), spring(mix(1.9, 3.1, h(5)), 0.11)]; if (q.liquid) { const w = Math.sqrt((1.84 * G / q.R) * Math.tanh((1.84 * q.deep) / q.R)); q.a = [0, 1].map((j) => ({ x: 0, v: 0, w: w * (1 + j * 0.02), z: 0.045 })); q.ring = 0; } q.n = 0; });
+    if (items.length > 255) throw new Error('Too many loose things.'); this.data = new Float32Array(256 * ITEM_ROWS * 4); this.items = items;
+    items.forEach((q, i) => { const o = (i + 1) * 4, h = (n) => noise1(i * 7.3 + 0.5, n) * 0.5 + 0.5; this.data.set([...q.p, q.R], o); this.data[(768 + i + 1) * 4 + 3] = 1; q.still = 1; q.h = h; q.f = q.liquid ? 0 : mix(6.5, 10.5, h(3)); q.a = [spring(q.f, 0.10), spring(q.f * 1.07, 0.10), spring(q.f * 0.8, 0.16)]; q.b = [spring(mix(1.9, 3.1, h(4)), 0.11), spring(mix(1.9, 3.1, h(5)), 0.11)]; if (q.liquid) { const w = Math.sqrt((1.84 * G / q.R) * Math.tanh((1.84 * q.deep) / q.R)); q.a = [0, 1].map((j) => ({ x: 0, v: 0, w: w * (1 + j * 0.02), z: 0.045 })); q.ring = 0; } q.n = 0; });
   }
   /** `ax`, `az`: the steady push of curves and sway, in m/s². */
   update(dt, ride, ax, az) {
     if (!(dt > 0)) return; const D = this.data, K = ride.kick, E = K.y / 0.05, soft = (x, m) => m * Math.tanh(x / m), n = Math.max(1, Math.ceil(dt * 240)), h = dt / n, k = 0.3 + 0.7 * ride.k;
     this.items.forEach((q, i) => {
-      const o1 = (256 + i + 1) * 4, o2 = (512 + i + 1) * 4;
+      if (q.part || q.name === 'card') return; const o1 = (256 + i + 1) * 4, o2 = (512 + i + 1) * 4;
       if (q.liquid) {
         const [a, b] = q.a, g = (a.w * a.w) / G; a.v -= g * K.x; b.v -= g * K.z; const ta = -ax / G, tb = -az / G; for (let j = 0; j < n; j++) { a.x -= ta; b.x -= tb; step(a, h); step(b, h); a.x += ta; b.x += tb; }
         q.ring = Math.min(1.6, q.ring * Math.exp(-dt * 2.3) + 0.5 * E); D[o1] = soft(a.x, 0.12) * k; D[o1 + 1] = soft(b.x, 0.12) * k; D[o1 + 2] = (q.ring + 0.10 * ride.grain) * k; D[o1 + 3] = ride.t * 31 + i * 2.1; return;
       }
       if (E > 0) { q.n++; const r = (s) => noise1(q.n * 1.37 + i * 11.1, s), take = 0.35 + 0.65 * Math.abs(r(5)); const A = 0.012 * q.amt * E * take; q.a[0].v += q.a[0].w * A * r(1) * 1.5; q.a[1].v += q.a[1].w * A * r(2) * 1.5; q.a[2].v += q.a[2].w * A * r(3) * 0.8; }
       q.b[0].v -= K.x * 2.2 + ax * 0.10 * dt * 9; q.b[1].v -= K.z * 2.2 + az * 0.10 * dt * 9; for (let j = 0; j < n; j++) { for (const s of q.a) step(s, h); for (const s of q.b) step(s, h); }
-      const fine = 0.0009 * q.amt * ride.grain, tx = soft(q.a[0].x + fine * noise1(ride.t * 17 + i * 3.1, 1), 0.07) * k, tz = soft(q.a[1].x + fine * noise1(ride.t * 15 + i * 5.3, 2), 0.07) * k;
-      D[o1] = tx; D[o1 + 1] = tz; D[o1 + 2] = Math.hypot(tx, tz) * q.R; D[o1 + 3] = soft(q.a[2].x, 0.04) * k; D[o2 + 2] = soft(q.b[0].x, 0.02) * k; D[o2 + 3] = soft(q.b[1].x, 0.02) * k;
+      const m = k * q.still, fine = 0.0009 * q.amt * ride.grain, tx = soft(q.a[0].x + fine * noise1(ride.t * 17 + i * 3.1, 1), 0.07) * m, tz = soft(q.a[1].x + fine * noise1(ride.t * 15 + i * 5.3, 2), 0.07) * m;
+      D[o1] = tx; D[o1 + 1] = tz; D[o1 + 2] = Math.hypot(tx, tz) * q.R; D[o1 + 3] = soft(q.a[2].x, 0.04) * m; D[o2 + 2] = soft(q.b[0].x, 0.02) * m; D[o2 + 3] = soft(q.b[1].x, 0.02) * m;
     });
   }
+  /** A fingertip against something: it rocks where it stands. */
+  poke(i, hard = 1) { const q = this.items[i - 1]; q.n++; const r = (s) => noise1(q.n * 1.37 + i * 11.1, s); q.a[0].v += q.a[0].w * 0.035 * hard * (r(1) > 0 ? 1 : -1); q.a[1].v += q.a[1].w * 0.035 * hard * r(2); q.a[2].v += q.a[2].w * 0.02 * hard; }
 }

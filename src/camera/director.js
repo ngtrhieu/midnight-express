@@ -25,6 +25,7 @@ export const SHOTS = [
   { name: 'roses', kind: 'table', secs: 12, want: () => 0.55, at: move({ p: [-0.38, 1.20, -3.70], q: [-1.12, 0.87, -4.42], fov: 40, focus: 1.0 }, { p: [-0.50, 1.06, -3.86], q: [-1.12, 0.88, -4.42], fov: 37, focus: 0.8 }) },
   { name: 'carpet', kind: 'wide', secs: 13, want: () => 0.45, at: move({ p: [0.12, 0.42, 4.6], q: [0, 0.86, -3], fov: 44, focus: 2.6 }, { p: [0.04, 0.62, 2.6], q: [0, 1.0, -5], fov: 44, focus: 2.8 }, { ap: 0.0035 }) },
   { name: 'door', kind: 'wide', secs: 12, want: () => 0.4, at: move({ p: [0.12, 1.45, -3.0], q: [0, 1.42, -6.5], fov: 40, focus: 3.4 }, { p: [0, 1.45, -4.5], q: [0, 1.46, -6.5], fov: 38, focus: 2.0 }, { ap: 0.0025 }) },
+  { name: 'gramophone', kind: 'table', secs: 13, want: () => 0.6, at: move({ p: [0.16, 1.56, -5.62], q: [1.28, 1.22, -6.0], fov: 46, focus: 1.25 }, { p: [0.42, 1.44, -5.72], q: [1.28, 1.16, -6.0], fov: 42, focus: 0.98 }) },
   { name: 'seat', kind: 'view', secs: 20, want: (v) => R(v) * 1.2 + 0.1, at: move({ p: [0.98, 1.20, 0.72], q: [1.62, 1.06, -0.75], fov: 54, focus: 1.3 }, { p: [1.10, 1.21, 0.70], q: [1.80, 1.14, -0.55], fov: 54, focus: 1.2 }, { ap: 0.0025 }) },
 ];
 

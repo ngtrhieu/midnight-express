@@ -116,24 +116,28 @@ function curtains(k, r) {
   for (const x of [-1.005, 1.005]) k.at(chain(T(x, 2.092, 0.066), RZ(-Math.sign(x) * Math.PI / 2)), () => k.lathe([[0.012, 0], [0.013, 0.006], [0.008, 0.012], [0.017, 0.024], [0.018, 0.034], [0.01, 0.046], [0, 0.052]], 16, { bevel: 0.003 }));
   for (const s of [-1, 1]) {
     const folds = 8 + r.int(2), sd = r.int(1000), open = r.range(-0.03, 0.05), ph = r() * 6;
+    const span = (y) => { const a = clamp((top - y) / (top - tie)), b = clamp((tie - y) / (tie - hem)); return { a, b, inner: y > tie ? mix(0.5 + open, 0.89, Math.pow(a, 2.3)) : mix(0.89, 0.76, Math.pow(b, 0.7)), outer: y > tie ? mix(0.985, 0.962, a * a) : mix(0.962, 0.985, Math.pow(b, 0.7)) }; };
     const f = (u, v) => {
-      const y = mix(top, hem, v), a = clamp((top - y) / (top - tie)), b = clamp((tie - y) / (tie - hem));
-      const inner = y > tie ? mix(0.5 + open, 0.89, Math.pow(a, 2.3)) : mix(0.89, 0.76, Math.pow(b, 0.7)), outer = y > tie ? mix(0.985, 0.962, a * a) : mix(0.962, 0.985, Math.pow(b, 0.7));
+      const y = mix(top, hem, v), { a, b, inner, outer } = span(y);
       const near = Math.exp(-(((y - tie) / 0.07) ** 2)), amp = mix(0.0185, 0.007, near) * (0.75 + 0.25 * noise1(u * 5 + v * 1.7, sd));
       const p = u * folds * TAU + ph + 0.7 * noise1(v * 3 + u * 2, sd + 1) + a * 0.8;
       return [s * (mix(outer, inner, u) + amp * 0.55 * Math.cos(p)), y + 0.006 * Math.sin(p) * v, 0.062 + mix(0.004, -0.008, near) + amp * (Math.sin(p) + 0.32 * Math.sin(2 * p + 1.3)) + 0.012 * b];
     };
+    // Where each thread belongs in the cloth, so that it can be hung and swung. Fringes reach a little past its edges.
+    const w = k.M.elements, id = k.drapes.push({ side: Math.sign(w[12]), z: w[14], half: s * w[2], top, tie, hem, inner: [0, 1].map((e) => span(e ? hem : top).inner) }), at = (z) => Math.abs(z - w[14]);
+    k.drape = (X, y, z) => { const q = span(clamp(y, hem, top)), u = (q.outer - at(z)) / (q.outer - q.inner), v = (top - y) / (top - hem); return [id, u, v, Math.max(0, (v - 1) * 30, (u - 1) * (q.outer - q.inner) * 30)]; };
     k.mat('curtain').grid(108, 46, f, { flip: s < 0, uv: (u, v) => [u * 1.1 + (s > 0 ? 2 : 0), v * 1.26], col: (u, v) => { const p = f(u, v)[2] - 0.062; const q = clamp(0.6 + p * 22, 0.25, 1); return [1, 1, 1, q]; } });
     const e = []; for (let i = 0; i <= 60; i++) { const p = f(1, i / 60); e.push([p[0], p[1], p[2] + 0.002]); }
     fringe(k, r, e, 0.026, { down: [-s * 0.92, -0.39, 0] });
-    const h = []; for (let i = 0; i <= 80; i++) h.push(f(i / 80, 1)); fringe(k, r, h, 0.034, {});
+    const h = []; for (let i = 0; i <= 80; i++) h.push(f(i / 80, 1)); fringe(k, r, h, 0.034, {}); k.drape = null;
     // Rings.
     for (let i = 0; i < 7; i++) k.mat('brass', [1, 1, 1], 0.8).at(chain(T(s * mix(0.975, 0.52 + open, i / 6), 2.086, 0.066), RZ(Math.PI / 2 + r.pm(0.15))), () => k.torus(0.0155, 0.0022, 20, 6));
     // Corded tie-back with its tassel.
     const c = []; for (let i = 0; i < 40; i++) { const a = (i / 40) * TAU; c.push([s * 0.927 + 0.056 * Math.cos(a), tie + 0.012 * Math.cos(a) * s + 0.004 * Math.sin(a * 2), 0.052 + 0.03 * Math.sin(a)]); }
     k.mat('thread', [1, 0.95, 0.82]).tube(c, 0.0062, 8, { closed: true }); k.tube(c.map(([x, y, z]) => [x, y - 0.011, z]), 0.0052, 8, { closed: true });
+    k.drape = (X, y) => [id + 100, 0, clamp((tie - y) / 0.2), 0]; // the tassel, a pendulum on its cord
     k.tube(spline([[s * 0.9, tie, 0.082], [s * 0.893, tie - 0.03, 0.088], [s * 0.89, tie - 0.055, 0.088]], 5), 0.003, 6);
-    k.move(s * 0.89, tie - 0.055, 0.088, () => tassel(k, r, 0.95));
+    k.move(s * 0.89, tie - 0.055, 0.088, () => tassel(k, r, 0.95)); k.drape = null;
     k.mat('brass', [1, 1, 1], 0.8).at(chain(T(s * 0.995, tie + 0.005, 0.004), RX(Math.PI / 2)), () => k.lathe([[0.02, 0], [0.02, 0.003], [0.012, 0.008], [0.006, 0.02], [0.006, 0.05], [0.013, 0.056], [0, 0.064]], 16, { bevel: 0.002 }));
   }
 }
