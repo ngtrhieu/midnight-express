@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>The Midnight Express</title>
+<meta name="description" content="Take the window seat. A luxurious night train crosses snowy mountains under the northern lights, drawn live in your browser.">
+<meta name="theme-color" content="#05070d">
+<meta property="og:type" content="website">
+<meta property="og:title" content="The Midnight Express">
+<meta property="og:description" content="There is a seat by the window, and the tea is still hot.">
+<meta property="og:url" content="https://ngtrhieu.github.io/midnight-express/">
+<meta property="og:image" content="https://ngtrhieu.github.io/midnight-express/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="A dining car at night, travelling through snowy mountains"></canvas>
+<div id="title"><h1>The Midnight Express</h1><p id="status" role="status">Lighting the lamps</p><i><b id="bar"></b></i></div>
+<div id="hint" aria-live="polite"></div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
