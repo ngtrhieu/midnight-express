@@ -8,6 +8,26 @@ There is a dining car somewhere in the mountains. The lamps are lit, the tea is 
 
 ![The length of the carriage: green velvet seats, white tablecloths, brass racks and a midnight-blue ceiling painted with gold constellations](https://github.com/user-attachments/assets/88354b0d-0a97-4a30-b0eb-f2ed2485c589)
 
+## Watch the film
+
+No need to step aboard: press play. Turn the sound on for the gramophone.
+
+**All aboard** (1:31): the length of the carriage, two tables laid for dinner, the painted ceiling and the gramophone. [Watch in 4K](https://ngtrhieu.github.io/midnight-express/recorded/aboard.mp4)
+
+https://github.com/user-attachments/assets/bd8ac17f-e97d-4baa-8406-9ffd1b7c68ad
+
+**By the window** (1:10): the frozen lake, the mountains and the northern lights. [Watch in 4K](https://ngtrhieu.github.io/midnight-express/recorded/window.mp4)
+
+https://github.com/user-attachments/assets/2fe3a162-d180-4314-8619-b4de034cdf85
+
+**On the tables** (1:19): what everybody left behind: a novel, a letter, a star chart, a game of chess, a toy train. [Watch in 4K](https://ngtrhieu.github.io/midnight-express/recorded/tables.mp4)
+
+https://github.com/user-attachments/assets/03822b69-769f-45ae-9823-f7f2b3d63c4f
+
+**By moonlight** (1:10): the lamps turned low, and the moon coming in. [Watch in 4K](https://ngtrhieu.github.io/midnight-express/recorded/moonlight.mp4)
+
+https://github.com/user-attachments/assets/033e5b32-b78c-4a92-ba7b-b64e848ea6cd
+
 ## On board
 
 Leave it alone and it plays as a film: slow shots of the tables, the aisle and the view, chosen to suit whatever the train is passing. Touch anything and the carriage is yours.
@@ -67,6 +87,8 @@ npm start
 
 Then open <http://localhost:4190>. If you change the carriage or its lamps, bake the light again with `npm run bake -- 1024` (about three minutes on a fast graphics card; it needs Chrome).
 
+To record a reel of the film again, run `npm run film -- aboard` (or `window`, `tables`, `moonlight`). It takes two or three minutes and needs Chrome.
+
 | Folder | What is in it |
 | --- | --- |
 | `src/carriage` | the carriage and everything in it |
@@ -76,4 +98,5 @@ Then open <http://localhost:4190>. If you change the carriage or its lamps, bake
 | `src/play` | what happens when you touch things |
 | `src/sound` | the instruments, the waltz and the mix |
 | `bake` | the light tracer |
-| `tools` | the local server, the bake and test pictures |
+| `tools` | the local server, the bake, test pictures and the film recorder |
+| `recorded` | the film in 4K (AV1, about 310 MB in all) |
