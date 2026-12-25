@@ -5,6 +5,7 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "bake": "node tools/bake.mjs",
-    "shot": "node tools/shot.mjs"
+    "shot": "node tools/shot.mjs",
+    "film": "node tools/film.mjs"
   }
 }
